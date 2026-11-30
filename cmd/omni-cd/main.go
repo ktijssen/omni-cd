@@ -342,8 +342,8 @@ func main() {
 	}
 
 	// startWatcher starts the Omni watches, each with automatic reconnect on
-	// failure. Omni CD only talks to Omni when something changes: there is no
-	// polling, and the cluster watch doubles as the Omni health check.
+	// failure, and the Omni health check. Omni CD only talks to Omni when
+	// something changes: there is no polling.
 	startWatcher := func() {
 		// startWatchdog cancels a watch's context when it has delivered no events
 		// for watchIdleTimeout, forcing its reconnect loop to re-establish the
@@ -471,38 +471,47 @@ func main() {
 			pendingMu.Unlock()
 		}
 
+		// Omni health: checked only when the connection to Omni closes (see
+		// omni.ConnectionLost), not on a timer. A dropped connection that gRPC
+		// re-establishes right away (e.g. an Omni restart) stays healthy; while
+		// Omni does not answer it is marked failed and checked every 30s.
+		go func() {
+			for range omni.ConnectionLost() {
+				reachable := true
+				for {
+					err := omni.CheckConnectivity()
+					if err == nil {
+						break
+					}
+					if reachable {
+						reachable = false
+						logError("Omni endpoint is unreachable, checking every 30s", "error", err)
+					}
+					appState.SetOmniHealth("failed", err.Error())
+					time.Sleep(30 * time.Second)
+				}
+				if !reachable {
+					logInfo("Omni endpoint is reachable again")
+					omniVersion := omni.GetOmniVersion()
+					appState.SetVersions(omniVersion)
+					logDebug("Omni version refreshed after reconnect", "version", omniVersion)
+					// Catch up on what failed while Omni was away.
+					appState.RequestInventorySync()
+				}
+				appState.SetOmniHealth("healthy", "")
+			}
+		}()
+
 		// WatchClusters: real-time ClusterStatus + ControlPlaneStatus + Cluster phases
 		// + etcd backup status.
 		// Cluster Updated events are forwarded to addPending so config changes made
 		// in Omni trigger a targeted refresh without a second Cluster gRPC stream.
-		//
-		// This watch is also the Omni health check: the stream fails as soon as
-		// Omni goes away (gRPC keepalive catches silently dropped connections,
-		// see omni.Init), and the first update after reconnecting marks Omni
-		// healthy again. Health is only updated once omniConfigured is true
-		// (i.e. past startup) to avoid racing with the initial doReconcile,
-		// which is the authoritative source during startup.
 		go func() {
-			connected := false
-			unreachable := false
 			for {
 				ctx, cancel := context.WithCancel(context.Background())
 				beat, stopWatchdog := startWatchdog("clusters", cancel)
 				err := omni.WatchClusters(ctx, func(statuses map[string]omni.ClusterStatus, allIDs []string, tearingDown map[string]bool) {
 					beat()
-					if !connected {
-						connected = true
-						if appState.IsOmniConfigured() {
-							appState.SetOmniHealth("healthy", "")
-						}
-						if unreachable {
-							unreachable = false
-							logInfo("Omni endpoint is reachable again")
-							omniVersion := omni.GetOmniVersion()
-							appState.SetVersions(omniVersion)
-							logDebug("Omni version refreshed after reconnect", "version", omniVersion)
-						}
-					}
 					setLastClusterStatuses(statuses)
 					omni.CacheClusterSnapshot(allIDs, tearingDown)
 					changed := appState.UpdateClusterReadyStatuses(statuses)
@@ -518,18 +527,9 @@ func main() {
 				})
 				stopWatchdog()
 				cancel()
-				connected = false
 				setLastClusterStatuses(nil)
 				if err != nil && !errors.Is(err, context.Canceled) {
-					if appState.IsOmniConfigured() {
-						appState.SetOmniHealth("failed", err.Error())
-					}
-					if !unreachable {
-						unreachable = true
-						logError("Omni endpoint is unreachable, retrying every 5s", "error", err)
-					} else {
-						logDebug("Cluster watch failed, retrying in 5s", "error", err)
-					}
+					logError("Cluster watch failed, retrying in 5s", "error", err)
 				}
 				time.Sleep(5 * time.Second)
 			}
