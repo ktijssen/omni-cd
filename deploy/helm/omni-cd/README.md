@@ -169,6 +169,8 @@ To import the dashboard manually, use `deploy/grafana/omni-cd-dashboard.json`.
 
 ## Values
 
+The chart always runs a single replica: Omni CD keeps its state in an SQLite database on a `ReadWriteOnce` volume, so it cannot be scaled out. There is no replica setting.
+
 ### Image
 
 | Key | Default | Description |
@@ -176,7 +178,6 @@ To import the dashboard manually, use `deploy/grafana/omni-cd-dashboard.json`.
 | `image.repository` | `ghcr.io/ktijssen/omni-cd` | Container image repository |
 | `image.tag` | `""` | Image tag override (defaults to chart appVersion) |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy |
-| `replicaCount` | `1` | Number of replicas |
 
 ### Service
 
