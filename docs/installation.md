@@ -41,7 +41,7 @@ cp deploy/config.example.yaml deploy/compose/config.yaml
 cd deploy/compose && docker compose up -d
 ```
 
-`deploy/compose/config.yaml` is gitignored. The compose file passes `--config-path=/config/config.yaml` and keeps the host ports in sync with the `webPort` / `metricsPort` values in the config. See [`deploy/compose/docker-compose.yaml`](../deploy/compose/docker-compose.yaml).
+`deploy/compose/config.yaml` is gitignored. The compose file passes `--config-path=/config/config.yaml` and publishes the `webPort` from the config. The metrics port is not published (see [Prometheus Metrics](#prometheus-metrics)). See [`deploy/compose/docker-compose.yaml`](../deploy/compose/docker-compose.yaml).
 
 ---
 
@@ -61,19 +61,26 @@ The chart renders a Kubernetes Secret containing a single `config.yaml` key and 
 
 ## Prometheus Metrics
 
-The application exposes a Prometheus-compatible `/metrics` endpoint on a dedicated port (default `9090`).
+The application exposes a Prometheus-compatible `/metrics` endpoint on a dedicated port (default `9090`). It has **no authentication** and reveals the Omni URL, cluster names, and versions, so by default it only listens on `127.0.0.1`, like Omni's own metrics endpoint since v1.13. Open it up with `metricsBindAddress` (`METRICS_BIND_ADDRESS`), and make sure only Prometheus can reach the port.
+
+> **Upgrading:** `/metrics` used to listen on all interfaces. If you scrape it from another host or through a published Docker port, set `METRICS_BIND_ADDRESS=0.0.0.0`. The Helm chart does this for you when `metrics.enabled` is true.
 
 ### Docker
+
+Bind to all interfaces inside the container, and publish the port on the host's loopback (or an internal interface) only:
 
 ```bash
 docker run -d \
   -v omni-cd-data:/data \
+  -e METRICS_BIND_ADDRESS=0.0.0.0 \
   -p 8080:8080 \
-  -p 9090:9090 \
+  -p 127.0.0.1:9090:9090 \
   ghcr.io/ktijssen/omni-cd:latest
 ```
 
 ### Helm
+
+`metrics.enabled: true` binds `/metrics` to all interfaces in the pod and creates a separate ClusterIP Service, `<release>-omni-cd-metrics`, so exposing the UI Service never exposes metrics. With `metrics.enabled: false`, `/metrics` only listens on `127.0.0.1` inside the pod. Restrict access with a NetworkPolicy if other workloads share the cluster.
 
 Enable a ServiceMonitor for Prometheus Operator:
 

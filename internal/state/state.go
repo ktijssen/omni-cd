@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"omni-cd/internal/config"
+	"omni-cd/internal/inventory"
 	"omni-cd/internal/maintenance"
+	"omni-cd/internal/omni"
 )
 
 // ReconcileType identifies the type of reconciliation.
@@ -182,9 +184,15 @@ type SnapshotData struct {
 	RepoMachineClassMap map[string][]string     `json:"repoMachineClassMap,omitempty"`
 	MaintenanceWindows  []MaintenanceWindowView `json:"maintenanceWindows"`
 	// MaintenanceTimezone names the zone maintenance window times are read in.
-	MaintenanceTimezone string     `json:"maintenanceTimezone"`
-	Logs                []LogEntry `json:"logs"`
-	LogLevel            string     `json:"logLevel"`
+	MaintenanceTimezone string `json:"maintenanceTimezone"`
+	// Machines is the inventory of machines registered with Omni (live).
+	Machines []omni.Machine `json:"machines"`
+	// Inventory lists the planned machines with their status.
+	Inventory []InventoryEntryView `json:"inventory"`
+	// LabelRules lists the LLDP label rules with the machines they match.
+	LabelRules []LabelRuleView `json:"labelRules"`
+	Logs       []LogEntry      `json:"logs"`
+	LogLevel   string          `json:"logLevel"`
 }
 
 // AppState holds all shared state for the application.
@@ -225,8 +233,17 @@ type AppState struct {
 	logFile             *os.File
 	logFileDate         string // "2006-01-02"
 	logRetentionDays    int
-	store               Store         // Persistence backend; nil disables persistence
-	changeCh            chan struct{} // Closed/sent on every state mutation
+	machines            []omni.Machine              // Live from the Omni MachineStatus watch, never persisted
+	machinesVersion     uint64                      // Bumped on every change to machines, for change detection
+	machinesLoaded      bool                        // machines reflects Omni (false until the first watch delivery)
+	lldp                map[string]lldpInfo         // Last LLDP read by machine ID
+	inventorySync       chan struct{}               // Wakes the inventory reconciler
+	inventory           []inventory.Entry           // Planned machines (persisted)
+	inventoryStatus     map[string]inventory.Status // Computed by the inventory reconciler, by entry ID
+	labelRules          []inventory.LabelRule       // LLDP label rules (persisted)
+	inventoryVersion    uint64                      // Bumped on every change to inventory or its status
+	store               Store                       // Persistence backend; nil disables persistence
+	changeCh            chan struct{}               // Closed/sent on every state mutation
 }
 
 // New creates a new AppState with a max log buffer size. When store is
@@ -238,6 +255,8 @@ func New(maxLogs int, omniEndpoint string, clustersEnabled bool, store Store) *A
 		ClustersEnabled: clustersEnabled,
 		MachineClasses:  []ResourceInfo{},
 		Clusters:        []ResourceInfo{},
+		machines:        []omni.Machine{},
+		inventorySync:   make(chan struct{}, 1),
 		Logs:            []LogEntry{},
 		auditLog:        []AuditEntry{},
 		store:           store,
@@ -460,6 +479,9 @@ func (s *AppState) Snapshot() SnapshotData {
 		Clusters:            s.withMaintenanceStatus(cloneResources(s.Clusters), now),
 		MaintenanceWindows:  s.maintenanceWindowViews(now),
 		MaintenanceTimezone: s.maintenanceTimezone(),
+		Machines:            s.machinesWithLLDPLocked(), // s.machines is replaced wholesale, never mutated in place
+		Inventory:           s.inventoryViewsLocked(),
+		LabelRules:          s.labelRuleViewsLocked(),
 		ClustersEnabled:     s.ClustersEnabled,
 		RepoClusterMap:      cloneStringSliceMap(s.RepoClusterMap),
 		RepoMachineClassMap: cloneStringSliceMap(s.RepoMachineClassMap),

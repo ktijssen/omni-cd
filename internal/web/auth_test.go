@@ -1,77 +1,79 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
 	"testing"
+
+	"omni-cd/internal/state"
 )
 
-func TestIsPrivateAddr(t *testing.T) {
+func mustPrefixes(t *testing.T, cidrs ...string) []netip.Prefix {
+	t.Helper()
+	out := make([]netip.Prefix, len(cidrs))
+	for i, c := range cidrs {
+		out[i] = netip.MustParsePrefix(c)
+	}
+	return out
+}
+
+func TestClientIP(t *testing.T) {
+	proxies := mustPrefixes(t, "10.0.0.0/8", "172.16.0.0/12")
 	tests := []struct {
-		addr string
-		want bool
+		name    string
+		remote  string
+		xff     []string // one entry per header
+		trusted []netip.Prefix
+		want    string
 	}{
-		// Loopback
-		{"127.0.0.1", true},
-		{"127.0.0.2", true},
-		{"::1", true},
-		// RFC-1918
-		{"10.0.0.1", true},
-		{"10.255.255.255", true},
-		{"172.16.0.1", true},
-		{"172.31.255.255", true},
-		{"192.168.0.1", true},
-		{"192.168.255.255", true},
-		// RFC-4193 ULA
-		{"fc00::1", true},
-		{"fd12:3456:789a::1", true},
-		// Public
-		{"1.2.3.4", false},
-		{"8.8.8.8", false},
-		{"172.32.0.1", false}, // just outside 172.16/12
-		// Edge cases
-		{"", false},
-		{"not-an-ip", false},
+		{name: "no trusted proxies ignores XFF", remote: "172.18.0.1:1234", xff: []string{"203.0.113.7"}, want: "172.18.0.1"},
+		{name: "loopback is not trusted by default", remote: "127.0.0.1:1234", xff: []string{"203.0.113.7"}, want: "127.0.0.1"},
+		{name: "untrusted peer ignores XFF", remote: "192.168.1.50:1234", xff: []string{"203.0.113.7"}, trusted: proxies, want: "192.168.1.50"},
+		{name: "no XFF from trusted proxy", remote: "10.0.0.2:1234", trusted: proxies, want: "10.0.0.2"},
+		{name: "single hop behind proxy", remote: "10.0.0.2:1234", xff: []string{"198.51.100.4"}, trusted: proxies, want: "198.51.100.4"},
+		// The proxy appends the real client; a value the client sent itself
+		// on the left must not be used (red-team finding: leftmost was used).
+		{name: "spoofed leftmost entry ignored", remote: "10.0.0.2:1234", xff: []string{"203.0.113.7, 198.51.100.4"}, trusted: proxies, want: "198.51.100.4"},
+		{name: "chain of trusted proxies", remote: "10.0.0.2:1234", xff: []string{"203.0.113.7, 198.51.100.4, 172.16.5.5"}, trusted: proxies, want: "198.51.100.4"},
+		{name: "several XFF headers", remote: "10.0.0.2:1234", xff: []string{"203.0.113.7", "198.51.100.4"}, trusted: proxies, want: "198.51.100.4"},
+		{name: "garbage stops at last trusted hop", remote: "10.0.0.2:1234", xff: []string{"not-an-ip, 172.16.5.5"}, trusted: proxies, want: "172.16.5.5"},
+		{name: "all hops trusted", remote: "10.0.0.2:1234", xff: []string{"10.1.1.1"}, trusted: proxies, want: "10.1.1.1"},
+		{name: "IPv4-mapped IPv6", remote: "[::ffff:10.0.0.2]:1234", xff: []string{"::ffff:198.51.100.4"}, trusted: proxies, want: "198.51.100.4"},
+		{name: "IPv6 proxy", remote: "[fd00::1]:1234", xff: []string{"2001:db8::7"}, trusted: mustPrefixes(t, "fd00::/8"), want: "2001:db8::7"},
 	}
 	for _, tt := range tests {
-		got := isPrivateAddr(tt.addr)
-		if got != tt.want {
-			t.Errorf("isPrivateAddr(%q) = %v, want %v", tt.addr, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			r, _ := http.NewRequest("POST", "/login", nil)
+			r.RemoteAddr = tt.remote
+			for _, v := range tt.xff {
+				r.Header.Add("X-Forwarded-For", v)
+			}
+			if got := clientIP(r, tt.trusted); got != tt.want {
+				t.Errorf("clientIP = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
-func TestClientIP_TrustedProxy(t *testing.T) {
-	r, _ := http.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "127.0.0.1:1234"
-	r.Header.Set("X-Forwarded-For", "1.2.3.4")
-	if got := clientIP(r); got != "1.2.3.4" {
-		t.Errorf("got %q, want %q", got, "1.2.3.4")
+// Rotating X-Forwarded-For values must not reset the login lockout when the
+// peer is not a trusted proxy (red-team finding: unlimited guesses).
+func TestLoginLockout_IgnoresSpoofedXFF(t *testing.T) {
+	s := &Server{appState: state.New(10, "", false, nil)}
+	codes := make([]int, 0, maxLoginFailures+1)
+	for i := 0; i <= maxLoginFailures; i++ {
+		r := httptest.NewRequest("POST", "/login", strings.NewReader("username=nobody&password=wrong"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.RemoteAddr = "172.18.0.1:4321"
+		r.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i+1))
+		w := httptest.NewRecorder()
+		s.handleLogin(w, r)
+		codes = append(codes, w.Code)
 	}
-}
-
-func TestClientIP_MultiValueXFF(t *testing.T) {
-	r, _ := http.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "10.0.0.1:5678"
-	r.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
-	if got := clientIP(r); got != "1.2.3.4" {
-		t.Errorf("got %q, want %q (should return first XFF value)", got, "1.2.3.4")
-	}
-}
-
-func TestClientIP_UntrustedProxy(t *testing.T) {
-	r, _ := http.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "8.8.8.8:1234"
-	r.Header.Set("X-Forwarded-For", "1.2.3.4")
-	if got := clientIP(r); got != "8.8.8.8" {
-		t.Errorf("got %q, want %q (XFF from public IP should be ignored)", got, "8.8.8.8")
-	}
-}
-
-func TestClientIP_NoXFF(t *testing.T) {
-	r, _ := http.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "192.168.1.50:9999"
-	if got := clientIP(r); got != "192.168.1.50" {
-		t.Errorf("got %q, want %q", got, "192.168.1.50")
+	if last := codes[len(codes)-1]; last != http.StatusTooManyRequests {
+		t.Errorf("attempt %d got %d, want 429 (codes %v)", len(codes), last, codes)
 	}
 }
 

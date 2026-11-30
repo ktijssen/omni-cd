@@ -20,6 +20,7 @@ import (
 
 	"omni-cd/internal/auth"
 	"omni-cd/internal/config"
+	"omni-cd/internal/inventory"
 	"omni-cd/internal/maintenance"
 	"omni-cd/internal/omniinstance"
 	"omni-cd/internal/state"
@@ -165,7 +166,55 @@ func (s *SQLiteStore) LoadState() (*state.PersistedState, error) {
 	if ps.MaintenanceWindows, err = s.loadMaintenanceWindows(); err != nil {
 		return nil, err
 	}
+	if ps.InventoryEntries, err = s.loadInventory(); err != nil {
+		return nil, err
+	}
+	if ps.LabelRules, err = s.loadLabelRules(); err != nil {
+		return nil, err
+	}
 	return ps, nil
+}
+
+func (s *SQLiteStore) loadLabelRules() ([]inventory.LabelRule, error) {
+	rows, err := s.db.Query(`SELECT data FROM inventory_label_rules ORDER BY position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck
+	var out []inventory.LabelRule
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		var r inventory.LabelRule
+		if err := json.Unmarshal([]byte(data), &r); err != nil {
+			return nil, fmt.Errorf("label rule: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) loadInventory() ([]inventory.Entry, error) {
+	rows, err := s.db.Query(`SELECT data FROM inventory_machines ORDER BY position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck
+	var out []inventory.Entry
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		var e inventory.Entry
+		if err := json.Unmarshal([]byte(data), &e); err != nil {
+			return nil, fmt.Errorf("inventory machine: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 func (s *SQLiteStore) loadMaintenanceWindows() ([]maintenance.Window, error) {
@@ -253,8 +302,56 @@ func (s *SQLiteStore) SaveState(ps state.PersistedState) error {
 				}
 			}
 		}
-		return saveMaintenanceWindows(tx, ps.MaintenanceWindows)
+		if err := saveMaintenanceWindows(tx, ps.MaintenanceWindows); err != nil {
+			return err
+		}
+		if err := saveInventory(tx, ps.InventoryEntries); err != nil {
+			return err
+		}
+		return saveLabelRules(tx, ps.LabelRules)
 	})
+}
+
+func saveLabelRules(tx *sql.Tx, rules []inventory.LabelRule) error {
+	if _, err := tx.Exec(`DELETE FROM inventory_label_rules`); err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare(`INSERT INTO inventory_label_rules (id, position, name, data) VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close() //nolint:errcheck
+	for i, r := range rules {
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if _, err := stmt.Exec(r.ID, i, r.Name, string(data)); err != nil {
+			return fmt.Errorf("label rule %q: %w", r.Name, err)
+		}
+	}
+	return nil
+}
+
+func saveInventory(tx *sql.Tx, entries []inventory.Entry) error {
+	if _, err := tx.Exec(`DELETE FROM inventory_machines`); err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare(`INSERT INTO inventory_machines (id, position, name, mac, data) VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close() //nolint:errcheck
+	for i, e := range entries {
+		data, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		if _, err := stmt.Exec(e.ID, i, e.Name, e.MAC, string(data)); err != nil {
+			return fmt.Errorf("inventory machine %q: %w", e.Name, err)
+		}
+	}
+	return nil
 }
 
 func saveMaintenanceWindows(tx *sql.Tx, windows []maintenance.Window) error {

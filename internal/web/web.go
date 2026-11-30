@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,6 +71,7 @@ type Server struct {
 	port                   string
 	version                string
 	webhookSecret          string
+	trustedProxies         []netip.Prefix // proxies whose X-Forwarded-For is believed
 	clients                map[*websocket.Conn]bool
 	clientsMu              sync.RWMutex
 	broadcast              chan []byte
@@ -79,6 +83,7 @@ type Server struct {
 	webhookBuckets         sync.Map // IP (string) -> *loginBucket — reused for bad-signature lockouts
 	metricsCollector       *metrics.Collector
 	metricsPort            string
+	metricsBindAddress     string
 	// OIDC
 	oidcRT     *OIDCRuntime
 	oidcMu     sync.RWMutex
@@ -114,8 +119,13 @@ type Options struct {
 	AuthDisabled  bool
 	OIDC          *OIDCRuntime
 	WebhookSecret string
-	Metrics       *metrics.Collector
-	MetricsPort   string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
+	// used for the client IP; empty ignores the header.
+	TrustedProxies []netip.Prefix
+	Metrics        *metrics.Collector
+	MetricsPort    string
+	// MetricsBindAddress is the interface /metrics listens on; empty means all.
+	MetricsBindAddress string
 }
 
 // New creates a new web server from the given options.
@@ -143,8 +153,10 @@ func New(opts Options) *Server {
 		authDisabled:           opts.AuthDisabled,
 		oidcRT:                 opts.OIDC,
 		webhookSecret:          opts.WebhookSecret,
+		trustedProxies:         opts.TrustedProxies,
 		metricsCollector:       opts.Metrics,
 		metricsPort:            opts.MetricsPort,
+		metricsBindAddress:     opts.MetricsBindAddress,
 	}
 
 	if opts.OIDCUsers != nil {
@@ -177,7 +189,7 @@ func (s *Server) Start() {
 		reg.MustRegister(s.metricsCollector)
 		metricsMux := http.NewServeMux()
 		metricsMux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-		metricsAddr := ":" + s.metricsPort
+		metricsAddr := net.JoinHostPort(s.metricsBindAddress, s.metricsPort)
 		slog.Info("Metrics server listening", "address", metricsAddr, "component", "Web")
 		go func() {
 			if err := http.ListenAndServe(metricsAddr, metricsMux); err != nil && err != http.ErrServerClosed {
@@ -227,6 +239,8 @@ func (s *Server) Start() {
 	mux.HandleFunc("/api/delete-cluster", s.requireRole("admin", s.handleDeleteCluster))
 	mux.HandleFunc("/api/set-cluster-autosync", s.requireRole("admin", s.handleSetClusterAutoSync))
 	mux.HandleFunc("/api/maintenance-windows", s.requireRole("admin", s.handleMaintenanceWindows))
+	mux.HandleFunc("/api/inventory", s.requireRole("admin", s.handleInventory))
+	mux.HandleFunc("/api/inventory/label-rules", s.requireRole("admin", s.handleLabelRules))
 	mux.HandleFunc("/api/export-cluster", s.requireRole("admin", s.handleExportCluster))
 	mux.HandleFunc("/api/cluster-manifests", s.requireRole("viewer", s.handleClusterManifests))
 	mux.HandleFunc("/api/repos", s.requireRole("admin", s.handleRepos))
@@ -266,7 +280,7 @@ func (s *Server) Start() {
 
 	srv := &http.Server{
 		Addr:         addr,
-		Handler:      securityHeadersMiddleware(mux),
+		Handler:      securityHeadersMiddleware(crossOriginProtection().Handler(mux)),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
@@ -390,6 +404,8 @@ func (s *Server) hashState(snapshot state.SnapshotData) uint64 {
 	hash = uint64(len(snapshot.MachineClasses))
 	hash = hash*31 + uint64(len(snapshot.Clusters))
 	hash = hash*31 + uint64(len(snapshot.Logs))
+	hash = hash*31 + s.appState.MachinesVersion()
+	hash = hash*31 + s.appState.InventoryVersion()
 	if snapshot.ClustersEnabled {
 		hash = hash * 31
 	}
@@ -476,8 +492,27 @@ func (s *Server) hashState(snapshot state.SnapshotData) uint64 {
 // HSTS is only emitted when the request appears to be HTTPS (direct TLS or
 // behind an X-Forwarded-Proto: https proxy) to avoid pinning HSTS on
 // development plaintext.
+// crossOriginProtection rejects cross-site POST/PUT/PATCH/DELETE requests
+// (CSRF), including login CSRF: browsers mark them with Sec-Fetch-Site, or,
+// for older browsers, an Origin that does not match Host. Safe methods and
+// requests without either header (curl, webhooks) pass.
+func crossOriginProtection() *http.CrossOriginProtection {
+	p := http.NewCrossOriginProtection()
+	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slog.Warn("Cross-origin request blocked", "method", r.Method, "path", r.URL.Path,
+			"origin", r.Header.Get("Origin"), "secFetchSite", r.Header.Get("Sec-Fetch-Site"), "component", "Web")
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Cross-origin request blocked"})
+	}))
+	return p
+}
+
 func securityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Nothing but the content-hashed static assets may be cached: API
+		// responses and pages can carry state or session-dependent data.
+		if !strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-XSS-Protection", "1; mode=block")

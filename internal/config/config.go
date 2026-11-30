@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -42,6 +43,10 @@ type OIDCConfig struct {
 	Insecure     bool   // skip TLS verification (self-signed certs)
 }
 
+// DefaultMetricsBindAddress keeps the unauthenticated /metrics endpoint on
+// loopback unless configured otherwise (as Omni does since v1.13).
+const DefaultMetricsBindAddress = "127.0.0.1"
+
 // Config holds all configuration for omni-cd.
 type Config struct {
 	// Omni connection settings
@@ -61,9 +66,17 @@ type Config struct {
 	Repos []RepoConfig
 
 	// Web UI
-	WebPort       string
-	MetricsPort   string // port for the /metrics endpoint (Prometheus)
-	WebhookSecret string // optional HMAC secret for POST /api/webhook
+	WebPort     string
+	MetricsPort string // port for the /metrics endpoint (Prometheus); "" disables it
+	// MetricsBindAddress is the interface the metrics endpoint listens on.
+	// Defaults to 127.0.0.1, so /metrics (which has no authentication) is only
+	// reachable from the host or pod itself unless explicitly opened up.
+	MetricsBindAddress string
+	WebhookSecret      string // optional HMAC secret for POST /api/webhook
+	// TrustedProxies lists the reverse proxies whose X-Forwarded-For header
+	// is believed for the client IP (login and webhook rate limiting). Empty
+	// means the header is ignored and the TCP peer address is used.
+	TrustedProxies []netip.Prefix
 
 	// Authentication
 	AdminPassword string
@@ -88,9 +101,13 @@ type fileConfig struct {
 
 	RefreshInterval int `yaml:"refreshInterval"` // seconds
 
-	WebPort       string `yaml:"webPort"`
-	MetricsPort   string `yaml:"metricsPort"`
-	WebhookSecret string `yaml:"webhookSecret"`
+	WebPort     string `yaml:"webPort"`
+	MetricsPort string `yaml:"metricsPort"`
+	// MetricsBindAddress: interface for /metrics; "0.0.0.0" listens on all.
+	MetricsBindAddress string `yaml:"metricsBindAddress"`
+	WebhookSecret      string `yaml:"webhookSecret"`
+	// TrustedProxies: IPs or CIDRs of reverse proxies in front of Omni CD.
+	TrustedProxies []string `yaml:"trustedProxies"`
 
 	AdminPassword string `yaml:"adminPassword"`
 	AuthDisabled  bool   `yaml:"authDisabled"`
@@ -140,6 +157,16 @@ func Load(configPaths []string) (*Config, error) {
 	retentionDays := intValue("LOG_RETENTION_DAYS", file.LogRetentionDays, 7)
 	auditRetentionDays := intValue("AUDIT_RETENTION_DAYS", file.AuditRetentionDays, 30)
 
+	trustedProxies, err := parseTrustedProxies(stringSliceValue("TRUSTED_PROXIES", file.TrustedProxies))
+	if err != nil {
+		return nil, err
+	}
+
+	metricsBind := stringValue("METRICS_BIND_ADDRESS", file.MetricsBindAddress, DefaultMetricsBindAddress)
+	if _, err := netip.ParseAddr(metricsBind); err != nil {
+		return nil, fmt.Errorf("metricsBindAddress: %q is not an IP address", metricsBind)
+	}
+
 	authDisabled := boolValue("AUTH_DISABLED", file.AuthDisabled)
 	adminPassword := stringValue("ADMIN_PASSWORD", file.AdminPassword, "")
 
@@ -180,7 +207,9 @@ func Load(configPaths []string) (*Config, error) {
 		Repos:                 file.Repos,
 		WebPort:               stringValue("WEB_PORT", file.WebPort, "8080"),
 		MetricsPort:           stringValue("METRICS_PORT", file.MetricsPort, "9090"),
+		MetricsBindAddress:    metricsBind,
 		WebhookSecret:         stringValue("WEBHOOK_SECRET", file.WebhookSecret, ""),
+		TrustedProxies:        trustedProxies,
 		AdminPassword:         adminPassword,
 		AuthDisabled:          authDisabled,
 		OIDC:                  oidcCfg,
@@ -188,6 +217,33 @@ func Load(configPaths []string) (*Config, error) {
 		LogRetentionDays:      retentionDays,
 		AuditRetentionDays:    auditRetentionDays,
 	}, nil
+}
+
+// parseTrustedProxies parses IPs and CIDRs ("10.0.0.0/8", "192.168.1.10").
+// A bare IP becomes a single-address prefix.
+func parseTrustedProxies(values []string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "/") {
+			p, err := netip.ParsePrefix(v)
+			if err != nil {
+				return nil, fmt.Errorf("trustedProxies: invalid CIDR %q: %w", v, err)
+			}
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, fmt.Errorf("trustedProxies: invalid IP %q: %w", v, err)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 // loadFileInto reads a YAML file and merges it into the given fileConfig.

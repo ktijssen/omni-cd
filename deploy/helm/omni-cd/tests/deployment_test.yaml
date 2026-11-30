@@ -21,13 +21,21 @@ tests:
           path: spec.template.spec.containers[0].image
           value: ghcr.io/ktijssen/omni-cd:1.0.0
 
-  - it: Should set replica count
+  - it: Should always run a single replica
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  # Omni CD keeps its state in SQLite on a ReadWriteOnce volume, so only one
+  # replica is supported; the old replicaCount value must have no effect.
+  - it: Should ignore replicaCount
     set:
       replicaCount: 3
     asserts:
       - equal:
           path: spec.replicas
-          value: 3
+          value: 1
 
   - it: Should pass --config-path arg to the container
     asserts:
@@ -242,3 +250,26 @@ tests:
       - equal:
           path: spec.template.spec.nodeSelector["kubernetes.io/os"]
           value: linux
+
+  - it: Should keep metrics on loopback when metrics are disabled
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  - it: Should bind metrics to all interfaces when metrics are enabled
+    set:
+      metrics.enabled: true
+      env:
+        - name: TZ
+          value: Europe/Amsterdam
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_BIND_ADDRESS
+            value: "0.0.0.0"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+            value: Europe/Amsterdam

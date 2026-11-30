@@ -169,6 +169,8 @@ To import the dashboard manually, use `deploy/grafana/omni-cd-dashboard.json`.
 
 ## Values
 
+The chart always runs a single replica: Omni CD keeps its state in an SQLite database on a `ReadWriteOnce` volume, so it cannot be scaled out. There is no replica setting.
+
 ### Image
 
 | Key | Default | Description |
@@ -176,7 +178,6 @@ To import the dashboard manually, use `deploy/grafana/omni-cd-dashboard.json`.
 | `image.repository` | `ghcr.io/ktijssen/omni-cd` | Container image repository |
 | `image.tag` | `""` | Image tag override (defaults to chart appVersion) |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy |
-| `replicaCount` | `1` | Number of replicas |
 
 ### Service
 
@@ -216,6 +217,7 @@ To import the dashboard manually, use `deploy/grafana/omni-cd-dashboard.json`.
 | `config.authDisabled` | `"false"` | Disable authentication (all requests treated as admin) |
 | `config.adminPassword` | `""` | Bootstrap admin password (ignored once a user exists) |
 | `config.webhookSecret` | `""` | HMAC secret for validating webhook payloads |
+| `config.trustedProxies` | `""` | Comma-separated IPs/CIDRs of reverse proxies (e.g. the ingress controller's pod network) whose `X-Forwarded-For` is used for login rate limiting; empty ignores the header |
 
 ### Omni
 
@@ -246,8 +248,11 @@ To import the dashboard manually, use `deploy/grafana/omni-cd-dashboard.json`.
 
 | Key | Default | Description |
 |---|---|---|
-| `metrics.enabled` | `true` | Enable the Prometheus `/metrics` endpoint |
+| `metrics.enabled` | `false` | Expose `/metrics` to the cluster: binds it to all interfaces in the pod and creates a separate metrics Service. When `false`, `/metrics` only listens on `127.0.0.1` in the pod. `/metrics` has no authentication |
 | `metrics.port` | `9090` | Port for the metrics server |
+| `metrics.service.type` | `ClusterIP` | Type of the metrics Service (keep `ClusterIP`) |
+| `metrics.service.annotations` | `{}` | Annotations on the metrics Service |
+| `metrics.service.labels` | `{}` | Extra labels on the metrics Service |
 | `metrics.serviceMonitor.enabled` | `false` | Create a `ServiceMonitor` for Prometheus Operator |
 | `metrics.serviceMonitor.namespace` | `""` | Namespace for the ServiceMonitor (defaults to release namespace) |
 | `metrics.serviceMonitor.interval` | `"30s"` | Scrape interval |

@@ -16,7 +16,7 @@ Alternatively, set `ADMIN_PASSWORD` to bootstrap the account non-interactively â
 
 Log in at `/login` with username `admin` and your password. Sessions last 24 hours and are restored across restarts.
 
-**Rate limiting:** 5 failed attempts from the same IP triggers a 15-minute lockout.
+**Rate limiting:** 5 failed attempts from the same IP triggers a 15-minute lockout. The IP is the address of the connection, so behind a reverse proxy or ingress every user would share the proxy's address and lock each other out. List the proxy in [`trustedProxies`](configuration.md#client-ip-behind-a-reverse-proxy) so Omni CD uses the client address the proxy passes in `X-Forwarded-For`. The header is ignored from any other address, so clients cannot pick their own IP to get around the lockout.
 
 To change the password or display name, go to **Users â†’ Local Admin Account**.
 

@@ -1,0 +1,31 @@
+suite: Metrics Service
+templates:
+  - service-metrics.yaml
+
+tests:
+  - it: Should not create a metrics Service by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: Should create a ClusterIP metrics Service when metrics are enabled
+    set:
+      metrics.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-omni-cd-metrics
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports[0].port
+          value: 9090
+      - equal:
+          path: spec.ports[0].targetPort
+          value: metrics
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: metrics

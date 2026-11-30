@@ -7,8 +7,6 @@ image:
 strategy:
   type: Recreate
 
-replicaCount: 1
-
 service:
   type: ClusterIP
   port: 8080
@@ -56,6 +54,11 @@ config:
   adminPassword: ""
   # -- Optional secret for validating GitHub/GitLab webhook signatures
   webhookSecret: ""
+  # -- Reverse proxies (comma-separated IPs/CIDRs, e.g. the ingress controller's
+  # pod network) whose X-Forwarded-For header is used for the client IP in login
+  # rate limiting. Empty ignores the header, so all users behind the ingress
+  # share one lockout.
+  trustedProxies: ""
 
   # -- Omni connection settings
   omni:
@@ -127,8 +130,19 @@ args: []
 # - --some-flag=value
 
 metrics:
+  # -- Expose /metrics to the cluster: binds it to all interfaces and creates a
+  # separate metrics Service. When false, /metrics only listens on 127.0.0.1 in
+  # the pod. /metrics has no authentication; restrict access with a NetworkPolicy
+  # if other workloads share the cluster.
   enabled: false
   port: 9090
+  service:
+    # -- Metrics Service type (keep ClusterIP: /metrics has no authentication)
+    type: ClusterIP
+    # -- Metrics Service annotations
+    annotations: {}
+    # -- Extra labels on the metrics Service
+    labels: {}
   serviceMonitor:
     enabled: false
     namespace: ""

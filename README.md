@@ -49,6 +49,7 @@ This gets the container running, but Omni CD has nothing to sync yet — add at 
 - **Live cluster status** — Health badges for cluster, controlplane, API, etcd, and WireGuard
 - **Kubernetes manifest status** — Per-cluster manifest sync status with group, mode, phase, and per-resource breakdown
 - **Machine graph** — Visual DAG: Git → Omni → Cluster → MachineSets → Machines
+- **Machine inventory** — Every machine registered with Omni with its UUID, CPU, memory, disks, NICs and MACs, addresses, and status; plan machines by MAC to give them a static IP as soon as they register, and label machines automatically by the switch they are cabled to (LLDP label rules)
 - **Per-cluster auto-sync** — Enable or disable automatic sync per cluster from the UI
 - **Maintenance windows** — Limit automatic syncs of a group of clusters to weekly time windows (e.g. Tue/Thu 22:00–02:00)
 - **Unmanaged clusters** — Export externally-created clusters as YAML templates

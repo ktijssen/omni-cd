@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -73,35 +74,61 @@ func isSecure(r *http.Request) bool {
 	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
 
-// clientIP extracts the real client IP. X-Forwarded-For is only trusted when
-// the connection originates from a private/loopback address (i.e. a local proxy).
-func clientIP(r *http.Request) string {
+// clientIP returns the address used for login and webhook rate limiting.
+func (s *Server) clientIP(r *http.Request) string {
+	return clientIP(r, s.trustedProxies)
+}
+
+// clientIP extracts the client IP. X-Forwarded-For is only used when the
+// TCP peer is a trusted proxy, and is then read from the right: each trusted
+// proxy appends the address it received the request from, so the first
+// untrusted address from the right is the real client. Entries to the left of
+// it were sent by the client itself and can be anything, so they are never
+// used. Without trusted proxies the header is ignored entirely.
+func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	remoteHost, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		remoteHost = r.RemoteAddr
 	}
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" && isPrivateAddr(remoteHost) {
-		if i := strings.IndexByte(fwd, ','); i >= 0 {
-			return strings.TrimSpace(fwd[:i])
-		}
-		return strings.TrimSpace(fwd)
+	if !isTrustedProxy(remoteHost, trusted) {
+		return remoteHost
 	}
-	return remoteHost
+	// Several X-Forwarded-For headers count as one comma-separated list.
+	var hops []string
+	for _, h := range r.Header.Values("X-Forwarded-For") {
+		for _, hop := range strings.Split(h, ",") {
+			if hop = strings.TrimSpace(hop); hop != "" {
+				hops = append(hops, hop)
+			}
+		}
+	}
+	client := remoteHost
+	for i := len(hops) - 1; i >= 0; i-- {
+		addr, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			// Garbage in the chain: stop at the last address we could trust.
+			return client
+		}
+		client = addr.Unmap().String()
+		if !isTrustedProxy(client, trusted) {
+			return client
+		}
+	}
+	return client
 }
 
-// isPrivateAddr reports whether addr is a loopback or RFC-1918/4193 private address.
-func isPrivateAddr(addr string) bool {
-	ip := net.ParseIP(addr)
-	if ip == nil {
+// isTrustedProxy reports whether addr is inside one of the trusted prefixes.
+func isTrustedProxy(addr string, trusted []netip.Prefix) bool {
+	if len(trusted) == 0 {
 		return false
 	}
-	for _, cidr := range []string{
-		"127.0.0.0/8", "::1/128",
-		"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-		"fc00::/7",
-	} {
-		_, network, _ := net.ParseCIDR(cidr)
-		if network.Contains(ip) {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	for _, p := range trusted {
+		if p.Contains(ip) {
 			return true
 		}
 	}

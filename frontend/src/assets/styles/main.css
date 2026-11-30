@@ -1246,6 +1246,9 @@
     box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     z-index: 200;
   }
+  /* Logout is a POST form; make its button look like the links around it. */
+  .logout-form { margin: 0; }
+  .logout-btn { width: 100%; border: 0; background: none; font: inherit; text-align: left; }
   .sidebar-user-dropdown-item {
     display: flex; align-items: center; gap: 8px;
     padding: 7px 10px; border-radius: 5px;

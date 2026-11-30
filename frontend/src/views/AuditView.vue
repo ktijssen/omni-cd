@@ -171,7 +171,7 @@ function clearFilters() {
 
 function actionColor(action: string): string {
   // Create
-  if (action === 'repo-add') return 'var(--green)'
+  if (action === 'repo-add' || action.endsWith('-create')) return 'var(--green)'
   // Delete
   if (action.endsWith('-delete') || action === 'delete') return 'var(--red)'
   // Update — anything that mutates state
@@ -183,7 +183,8 @@ function actionColor(action: string): string {
     action === 'omni-update' ||
     action === 'update-profile' ||
     action === 'change-password' ||
-    action === 'oidc-role-update'
+    action === 'oidc-role-update' ||
+    action.endsWith('-update')
   ) return 'var(--blue)'
   // Read + session + unknown — stay neutral gray
   return 'var(--text-faint)'

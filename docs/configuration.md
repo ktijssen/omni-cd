@@ -34,7 +34,9 @@ omni:
 refreshInterval: 300            # seconds between git pull + drift checks
 webPort: "8080"
 metricsPort: "9090"             # set "" to disable the /metrics endpoint
+metricsBindAddress: 127.0.0.1   # interface /metrics listens on; "0.0.0.0" for all (no auth!)
 webhookSecret: ""               # HMAC secret for GitHub/GitLab webhook signatures
+trustedProxies: []              # reverse proxies whose X-Forwarded-For is trusted (IPs/CIDRs)
 
 adminPassword: ""               # bootstrap password for the admin account (first boot only)
 authDisabled: false             # true → skip login entirely
@@ -72,6 +74,21 @@ repos: []
 
 ---
 
+## Client IP behind a reverse proxy
+
+Failed logins and bad webhook signatures are rate-limited per client IP. By default that is the address of the TCP connection, and `X-Forwarded-For` is ignored, because any client can send that header.
+
+Behind a reverse proxy or Kubernetes ingress, the connection comes from the proxy, so every user would share one lockout. List the proxies in `trustedProxies` (IPs or CIDRs):
+
+```yaml
+trustedProxies:
+  - 10.42.0.0/16     # e.g. the pod network of the ingress controller
+```
+
+`X-Forwarded-For` is then used only on connections from those addresses, and read from the right: the first address that is not a trusted proxy is the client. Addresses further left were sent by the client and are never used. Keep the list as narrow as you can: a client connecting from a listed address can claim any IP.
+
+---
+
 ## Environment variable overrides
 
 Every field has a corresponding env var. When set (and non-empty) it overrides the file value. Useful for per-deployment tweaks or for injecting secrets that you don't want baked into the file.
@@ -85,7 +102,9 @@ Every field has a corresponding env var. When set (and non-empty) it overrides t
 | `REFRESH_INTERVAL` | `refreshInterval` | |
 | `WEB_PORT` | `webPort` | |
 | `METRICS_PORT` | `metricsPort` | |
+| `METRICS_BIND_ADDRESS` | `metricsBindAddress` | Default `127.0.0.1`. `/metrics` has no authentication; see [Prometheus Metrics](installation.md#prometheus-metrics). |
 | `WEBHOOK_SECRET` | `webhookSecret` | |
+| `TRUSTED_PROXIES` | `trustedProxies` (CSV) | See [Client IP behind a reverse proxy](#client-ip-behind-a-reverse-proxy). |
 
 ### Timezone
 

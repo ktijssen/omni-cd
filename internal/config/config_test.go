@@ -542,7 +542,7 @@ func clearAllEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"OMNI_ENDPOINT", "OMNI_SERVICE_ACCOUNT_KEY",
-		"REFRESH_INTERVAL", "WEB_PORT", "METRICS_PORT", "WEBHOOK_SECRET",
+		"REFRESH_INTERVAL", "WEB_PORT", "METRICS_PORT", "METRICS_BIND_ADDRESS", "WEBHOOK_SECRET", "TRUSTED_PROXIES",
 		"ADMIN_PASSWORD", "AUTH_DISABLED",
 		"LOG_LEVEL", "LOG_RETENTION_DAYS", "AUDIT_RETENTION_DAYS",
 		"OIDC_ENABLED", "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
@@ -552,5 +552,85 @@ func clearAllEnv(t *testing.T) {
 		"OIDC_DEFAULT_ROLE", "OIDC_INSECURE",
 	} {
 		t.Setenv(key, "")
+	}
+}
+
+func TestLoad_TrustedProxies(t *testing.T) {
+	clearAllEnv(t)
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxies) != 0 {
+		t.Errorf("default TrustedProxies = %v, want none", cfg.TrustedProxies)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("trustedProxies: [\"10.0.0.0/8\", \"192.168.1.10\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"10.0.0.0/8", "192.168.1.10/32"}
+	if len(cfg.TrustedProxies) != len(want) {
+		t.Fatalf("file TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+	for i, p := range cfg.TrustedProxies {
+		if p.String() != want[i] {
+			t.Errorf("TrustedProxies[%d] = %s, want %s", i, p, want[i])
+		}
+	}
+
+	// Env overrides the file; host bits are masked; IPv6 and mapped IPv4 work.
+	t.Setenv("TRUSTED_PROXIES", "172.16.5.9/12, fd00::/8, ::ffff:10.1.2.3")
+	cfg, err = Load([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"172.16.0.0/12", "fd00::/8", "10.1.2.3/32"}
+	for i, p := range cfg.TrustedProxies {
+		if i >= len(want) || p.String() != want[i] {
+			t.Errorf("env TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+			break
+		}
+	}
+
+	for _, bad := range []string{"10.0.0.0/33", "not-an-ip", "10.0.0"} {
+		t.Setenv("TRUSTED_PROXIES", bad)
+		if _, err := Load(nil); err == nil {
+			t.Errorf("TRUSTED_PROXIES=%q: want error", bad)
+		}
+	}
+}
+
+func TestLoad_MetricsBindAddress(t *testing.T) {
+	clearAllEnv(t)
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MetricsBindAddress != "127.0.0.1" {
+		t.Errorf("default MetricsBindAddress = %q, want 127.0.0.1 (loopback only)", cfg.MetricsBindAddress)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("metricsBindAddress: 0.0.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load([]string{path}); err != nil || cfg.MetricsBindAddress != "0.0.0.0" {
+		t.Errorf("file MetricsBindAddress = %q, %v; want 0.0.0.0", cfg.MetricsBindAddress, err)
+	}
+
+	t.Setenv("METRICS_BIND_ADDRESS", "::")
+	if cfg, err = Load([]string{path}); err != nil || cfg.MetricsBindAddress != "::" {
+		t.Errorf("env MetricsBindAddress = %q, %v; want ::", cfg.MetricsBindAddress, err)
+	}
+
+	t.Setenv("METRICS_BIND_ADDRESS", "0.0.0.0:9090")
+	if _, err := Load(nil); err == nil {
+		t.Error("METRICS_BIND_ADDRESS with a port: want error")
 	}
 }

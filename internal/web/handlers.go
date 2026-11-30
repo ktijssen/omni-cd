@@ -53,7 +53,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Per-IP lockout for repeated bad signatures.
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	bucket := s.webhookBucketFor(ip)
 	bucket.mu.Lock()
 	locked := time.Now().Before(bucket.lockedUntil)
@@ -815,6 +815,8 @@ func (s *Server) handleOmniInstance(w http.ResponseWriter, r *http.Request) {
 		s.appState.SetOmniConfigured(false)
 		s.appState.SetClusters(nil)
 		s.appState.SetMachineClasses(nil)
+		s.appState.SetMachines(nil)
+		s.appState.ResetInventoryBindings()
 		omni.ClearCache()
 		s.appState.Save()
 		s.appState.AppendAudit(state.AuditEntry{User: s.sessionIdentity(r), Action: "omni-delete", Kind: "omni"})
@@ -864,6 +866,8 @@ func (s *Server) handleOmniInstance(w http.ResponseWriter, r *http.Request) {
 
 	s.appState.SetClusters(nil)
 	s.appState.SetMachineClasses(nil)
+	s.appState.SetMachines(nil)
+	s.appState.ResetInventoryBindings()
 	s.appState.SetOmniEndpoint(req.Endpoint)
 	s.appState.SetHasStoredKey(true)
 	s.appState.SetOmniConfigured(true)

@@ -11,7 +11,9 @@
         Your account does not have permission to access Omni CD.<br>
         Contact your administrator to request access.
       </div>
-      <a href="/logout" class="auth-btn" style="display:block;text-align:center;text-decoration:none;">Sign out</a>
+      <form method="post" action="/logout">
+        <button type="submit" class="auth-btn" style="display:block;width:100%;text-align:center;">Sign out</button>
+      </form>
     </div>
   </div>
 </template>
