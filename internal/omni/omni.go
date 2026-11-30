@@ -145,8 +145,12 @@ func ClearCache() {
 // idle timeout, DNS or routing change, Omni restart) stays "open" from gRPC's
 // point of view indefinitely. Long-lived watch streams then block forever
 // without ever returning an error, so their reconnect loops never fire and the
-// watch-maintained caches freeze. Pinging every 30s means a dead connection
-// surfaces as a stream error within ~40s and the watch reconnects on its own.
+// watch-maintained caches freeze. With keepalive a dead connection surfaces
+// as an Errored watch event and the watch reconnects on its own.
+//
+// Note: the Omni client (v1.14) appends its own keepalive (Time: 1m, default
+// 20s timeout) after these options, and the last one wins, so in practice a
+// dead connection is detected within about 80s.
 var keepaliveParams = keepalive.ClientParameters{
 	Time:                30 * time.Second,
 	Timeout:             10 * time.Second,
@@ -159,7 +163,10 @@ func Init(endpoint, serviceAccountKey string) error {
 	ClearCache()
 	c, err := client.New(endpoint,
 		client.WithServiceAccount(serviceAccountKey),
-		client.WithGrpcOpts(grpc.WithKeepaliveParams(keepaliveParams)),
+		client.WithGrpcOpts(
+			grpc.WithKeepaliveParams(keepaliveParams),
+			grpc.WithStatsHandler(connStatsHandler{}),
+		),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create Omni client: %w", err)
@@ -674,6 +681,11 @@ func WatchClusterConfigChanges(ctx context.Context, onChanged func(clusterID str
 		case <-ctx.Done():
 			return ctx.Err()
 		case event := <-machineSetCh:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Created, cosistate.Updated, cosistate.Destroyed:
 				if r, err := event.Resource(); err == nil {
@@ -704,6 +716,11 @@ func WatchMachineSetNodes(ctx context.Context, onChanged func(clusterID string))
 		case <-ctx.Done():
 			return ctx.Err()
 		case event := <-ch:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Created, cosistate.Updated, cosistate.Destroyed:
 				if r, err := event.Resource(); err == nil {
@@ -753,6 +770,11 @@ func WatchMachineClasses(ctx context.Context, onUpdate func(content map[string]s
 		case <-ctx.Done():
 			return ctx.Err()
 		case event := <-ch:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Bootstrapped:
 				bootstrapped = true
@@ -910,6 +932,11 @@ func WatchClusters(
 		case <-ctx.Done():
 			return ctx.Err()
 		case event := <-statusCh:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Bootstrapped:
 				statusReady = true
@@ -948,6 +975,11 @@ func WatchClusters(
 			}
 			notify()
 		case event := <-cpCh:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Created, cosistate.Updated:
 				r, err := event.Resource()
@@ -991,6 +1023,11 @@ func WatchClusters(
 			}
 			notify()
 		case event := <-clusterCh:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Bootstrapped:
 				clusterReady = true
@@ -1019,6 +1056,11 @@ func WatchClusters(
 			}
 			notify()
 		case event := <-msStatusCh:
+			// The stream broke (e.g. the connection to Omni was lost): return so
+			// the caller reconnects. Without this the watch hangs silently.
+			if event.Type() == cosistate.Errored {
+				return event.Error()
+			}
 			switch event.Type() {
 			case cosistate.Created, cosistate.Updated:
 				r, err := event.Resource()
