@@ -33,7 +33,7 @@ import (
 // ============================================================
 
 var (
-	omniClient            *client.Client //nolint:unused
+	omniClient            *client.Client
 	omniState             cosistate.State
 	omniEndpoint          string
 	omniServiceAccountKey string

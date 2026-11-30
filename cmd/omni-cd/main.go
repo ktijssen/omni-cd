@@ -200,8 +200,10 @@ func main() {
 		AuthDisabled:           cfg.AuthDisabled,
 		OIDC:                   oidcRT,
 		WebhookSecret:          cfg.WebhookSecret,
+		TrustedProxies:         cfg.TrustedProxies,
 		Metrics:                metricsCollector,
 		MetricsPort:            cfg.MetricsPort,
+		MetricsBindAddress:     cfg.MetricsBindAddress,
 	})
 	webServer.Start()
 
@@ -607,6 +609,24 @@ func main() {
 				time.Sleep(5 * time.Second)
 			}
 		}()
+
+		// WatchMachines: live machine inventory for the Machines page.
+		go func() {
+			for {
+				ctx, cancel := context.WithCancel(context.Background())
+				beat, stopWatchdog := startWatchdog("machines", cancel)
+				err := omni.WatchMachines(ctx, func(machines []omni.Machine) {
+					beat()
+					appState.SetMachines(machines)
+				})
+				stopWatchdog()
+				cancel()
+				if err != nil && !errors.Is(err, context.Canceled) {
+					logError("Machine watch failed, retrying in 5s", "error", err)
+				}
+				time.Sleep(5 * time.Second)
+			}
+		}()
 	}
 	startWatcher()
 	// Run immediately on start (hard reconcile)
@@ -618,6 +638,12 @@ func main() {
 
 	// Apply held-back cluster changes as soon as a maintenance window opens.
 	go watchMaintenanceWindows(triggerSoft)
+
+	// Write network patches for planned machines as they register with Omni.
+	go watchInventory()
+	// Read LLDP neighbors (Talos 1.15+) for the Machines page and for static
+	// IPs that identify machines by switch port.
+	go watchLLDP()
 
 	// Start refresh timer after first reconcile completes
 	refreshTimer := time.NewTimer(cfg.RefreshInterval)
@@ -1113,6 +1139,16 @@ func logInfo(msg string, attrs ...any) {
 	if appState != nil && slog.Default().Enabled(nil, slog.LevelInfo) {
 		displayMsg := formatLogMessage("INFO", msg, allAttrs...)
 		appState.AddLog("INFO", "Main", displayMsg)
+	}
+}
+
+func logWarn(msg string, attrs ...any) {
+	allAttrs := append([]any{"component", "Main"}, attrs...)
+	slog.Warn(msg, allAttrs...)
+
+	if appState != nil && slog.Default().Enabled(nil, slog.LevelWarn) {
+		displayMsg := formatLogMessage("WARN", msg, allAttrs...)
+		appState.AddLog("WARN", "Main", displayMsg)
 	}
 }
 

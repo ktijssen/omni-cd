@@ -10,6 +10,7 @@ import (
 
 	"omni-cd/internal/auth"
 	"omni-cd/internal/config"
+	"omni-cd/internal/inventory"
 	"omni-cd/internal/maintenance"
 	"omni-cd/internal/omniinstance"
 	"omni-cd/internal/state"
@@ -63,6 +64,16 @@ func testStoreContract(t *testing.T, open func(t *testing.T) (fresh Store, reope
 				{ID: "w2", Name: "Weekend", TimeRange: maintenance.TimeRange{Days: []string{"sat"}, Start: "06:00", End: "10:00"}, Clusters: []string{"c1"}},
 				{ID: "w1", Name: "Dev", TimeRange: maintenance.TimeRange{Days: []string{"mon"}, Start: "22:00", End: "02:00"}, Clusters: []string{}, Selector: map[string]string{"env": "dev"}},
 			},
+			InventoryEntries: []inventory.Entry{
+				{ID: "i1", Name: "node-a1", MAC: "aa:bb:cc:dd:ee:01", Address: "10.0.12.11/24", Gateway: "10.0.12.1", Nameservers: []string{"1.1.1.1"}},
+				{ID: "i2", Name: "node-a2", MAC: "aa:bb:cc:dd:ee:02", Address: "10.0.12.12/24"},
+				{ID: "i3", LLDP: &inventory.LLDPMatch{Switch: "leaf-01", Port: "Ethernet12"}, Interface: "enp1s0f1", Address: "10.0.12.13/24"},
+				{ID: "i4", LLDP: &inventory.LLDPMatch{Switch: "leaf-01", Port: "Ethernet13"}, Address: "10.0.12.14/24"},
+			},
+			LabelRules: []inventory.LabelRule{
+				{ID: "r2", Name: "Racks", Switch: "*-*-tor*", Labels: map[string]string{"site": "{1}", "rack": "{2}"}},
+				{ID: "r1", Name: "Amsterdam", Switch: "ams-*", Port: "Ethernet*", Labels: map[string]string{"site": "ams"}},
+			},
 		}
 		if err := s.SaveState(want); err != nil {
 			t.Fatal(err)
@@ -79,6 +90,12 @@ func testStoreContract(t *testing.T, open func(t *testing.T) (fresh Store, reope
 		}
 		if got.LastReconcile.Status != state.StatusSuccess || !got.ClustersEnabled || got.RepoClusterMap["repo"][0] != "c1" {
 			t.Errorf("state fields not round-tripped: %+v", got)
+		}
+		if !reflect.DeepEqual(got.LabelRules, want.LabelRules) {
+			t.Errorf("label rules = %+v, want %+v (order must be kept)", got.LabelRules, want.LabelRules)
+		}
+		if !reflect.DeepEqual(got.InventoryEntries, want.InventoryEntries) {
+			t.Errorf("inventory = %+v, want %+v", got.InventoryEntries, want.InventoryEntries)
 		}
 		if !reflect.DeepEqual(got.MaintenanceWindows, want.MaintenanceWindows) {
 			t.Errorf("maintenance windows = %+v, want %+v (order must be kept)", got.MaintenanceWindows, want.MaintenanceWindows)

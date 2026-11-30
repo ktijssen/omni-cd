@@ -19,6 +19,15 @@
         <span class="sidebar-item-label">Machine Classes</span>
       </RouterLink>
 
+      <RouterLink
+        to="/machines"
+        class="sidebar-item"
+        :class="{ active: route.path.startsWith('/machines') }"
+      >
+        <span class="sidebar-item-icon" v-html="machineIconSVG"></span>
+        <span class="sidebar-item-label">Machines</span>
+      </RouterLink>
+
 
       <RouterLink
         to="/logs"
@@ -130,16 +139,20 @@
             </svg>
           </button>
           <div v-if="userMenuOpen" class="sidebar-user-dropdown">
-            <a href="/logout" class="sidebar-user-dropdown-item">
-              <span>Log Out</span>
-            </a>
+            <form method="post" action="/logout" class="logout-form">
+              <button type="submit" class="sidebar-user-dropdown-item logout-btn">
+                <span>Log Out</span>
+              </button>
+            </form>
           </div>
         </div>
       </div>
-      <a v-else href="/logout" class="sidebar-item" style="color:var(--text-faint);">
-        <span class="sidebar-item-icon">⏻</span>
-        <span class="sidebar-item-label">Sign out</span>
-      </a>
+      <form v-else method="post" action="/logout" class="logout-form">
+        <button type="submit" class="sidebar-item logout-btn" style="color:var(--text-faint);">
+          <span class="sidebar-item-icon">⏻</span>
+          <span class="sidebar-item-label">Sign out</span>
+        </button>
+      </form>
     </div>
   </nav>
 </template>
@@ -154,6 +167,7 @@ import {
   reposIconSVG,
   clockIconSVG,
   codeBracketIconSVG,
+  machineIconSVG,
   usersIconSVG,
   profileIconSVG,
 } from '@/assets/icons'
@@ -167,7 +181,7 @@ const authStore = useAuthStore()
 
 const clusterSubNav = computed(() => {
   const id = route.params.id as string
-  if (!id) return null
+  if (!id || !route.path.startsWith('/clusters/')) return null
   const encoded = encodeURIComponent(id)
   const cluster = appStore.state?.clusters.find(c => c.id === id)
   return {

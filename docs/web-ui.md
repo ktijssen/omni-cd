@@ -60,6 +60,75 @@ The toolbar supports the same Status, Sort, Show, and layout controls as the Clu
 
 ---
 
+## Machines (`/machines`)
+
+Live inventory of every machine registered with Omni, including machines that are not (yet) in a cluster. The list shows hostname and UUID, status, cluster and role, CPU, memory, physical disks, primary IP and MAC, and Talos version. Filter by **Available**, **In cluster**, or **Disconnected**, and search on hostname, UUID, MAC, IP, disk serial, CPU model, or `key=value` label.
+
+Click a machine for its details:
+
+- **Overview** — UUID, hostname, cluster and role, Talos version (and the version it registered with), whether Talos is installed, architecture, platform (region, zone, instance type in clouds), power state, Secure Boot/UKI, and when it registered.
+- **Hardware** — CPU model, cores, threads, and clock speed; total memory and modules.
+- **Network** — addresses, default gateways, the Omni (SideroLink) address, and every physical interface with MAC, link state, speed, NIC model, and the switch port it is cabled to (LLDP, Talos 1.15+).
+- **Disks** — physical disks with size, type, model, serial, and WWID. Virtual volumes (device-mapper, NVMe-oF), for example from in-cluster storage, are hidden behind a toggle.
+- **Labels & Image** — user labels, schematic ID, extensions, and kernel args (join tokens are redacted).
+
+The machine list is read live from Omni.
+
+### Static IPs for new machines
+
+Admins can plan a machine before it is connected: **Add Machine** identifies the machine either by a **MAC address** or by the **switch port** it is cabled to (LLDP: the switch's system name or chassis ID, and the port ID or description, as the switch announces them). It also takes optionally the interface that gets the IP (e.g. `enp1s0f1`; by default the NIC with that MAC, or the NIC cabled to that switch port), an optional **hostname**, the static address with prefix length (e.g. `10.0.12.11/24`), and optionally a gateway, DNS servers, and **labels**.
+
+For a machine that already registered, **Set Static IP** on its detail page lets you pick one of its interfaces and pre-fills its current address and gateway.
+
+When a machine with that MAC registers with Omni (usually booting with DHCP), Omni CD creates a machine-level config patch (`400-omni-cd-network-<machine UUID>`, label `omni-cd/inventory-entry`). Omni applies machine patches to machines in maintenance mode right away, so the machine moves to its static address **before** it joins a cluster, and keeps it once it does. The patch uses Talos' multi-document network config for the machine's interface with that MAC (its name is looked up when the machine registers, so the patch is shown once it has):
+
+```yaml
+apiVersion: v1alpha1
+kind: LinkConfig
+name: enp1s0f0
+addresses:
+  - address: 10.0.12.11/24
+routes:
+  - gateway: 10.0.12.1
+```
+
+A machine with a static IP gets a **static** tag in the Network column (with its status while it is not active yet), and a **Static network** card on its detail page with the status and the patch. Static IPs whose MAC no registered machine has yet are listed under **Waiting for registration** above the machine list. Statuses: *Waiting for machine*, *Pending*, *Patch applied*, *Active* (the machine reports the address), or a problem. Safety rules:
+
+- A machine that is already in a cluster is never changed: its patch is not created, updated or removed (*In cluster — not applied*).
+- Nothing is applied when a MAC is reported by several machines, or one machine matches several entries (*Conflict*).
+- With a hostname, the patch also holds a `HostnameConfig` (`auto: off`, `hostname: <name>`), so the machine gets that hostname together with the static IP, before it joins a cluster. `auto: off` replaces the `auto: stable` that Talos generates for cluster configs (the two cannot be combined with a hostname). Hostnames are lower-cased and may only contain letters, digits, `-` and `.`.
+- **Labels** (`key = value`) are set on the machine in Omni (its MachineLabels, as with labels set in the Omni UI) as soon as it is matched, so machine classes can select it. Unlike the network patch they are also set on machines that are already in a cluster, as they do not change the machine's config — but a machine class selecting on them may pick the machine up. Omni CD only changes the label keys it set itself (recorded in the `omni-cd/managed-labels` annotation): labels from the Omni UI or platform tags are left alone, a label removed from the entry is removed from the machine, and removing the entry removes all its labels. It works the other way too: when someone removes one of these labels from the machine in Omni, it is removed from the entry as well (logged, and in the audit log as `machine-label-delete` by `omni-cd`) instead of being set again. A label whose value is changed in Omni is set back to the entry's value. `omni.sidero.dev/` labels are not allowed.
+- Machines need Talos 1.12 or newer (*Talos too old* otherwise). Matching by switch port needs Talos 1.15 or newer, which reports LLDP neighbors; Omni CD reads them every minute through Omni's Talos API proxy (also for machines in maintenance mode).
+- Once a static IP is bound to a machine, its patch is kept while that machine exists, even if the match is temporarily lost (e.g. LLDP not read yet after a restart).
+- Removing a planned machine removes its patch, and the machine falls back to its default network configuration (usually DHCP), unless it is in a cluster.
+- When a machine is deleted from Omni, its planned entry is deleted too (recorded in the audit log as `machine-delete` by `omni-cd`). Entries that never matched a machine stay until you remove them. A replacement machine with the same MAC takes over the entry.
+- Omni CD only updates or deletes patches it created; changes made to them in Omni are overwritten within a minute.
+
+Make sure the address and gateway are right: a machine with a wrong static network loses its connection to Omni.
+
+### Label rules
+
+**Add Label Rule** labels machines by the switch they are cabled to, without an entry per machine: every machine that sees a matching switch over LLDP (Talos 1.15 or newer) gets the rule's labels in Omni, including machines that register later. A rule has a name, a **switch** pattern (matched against the switch's system name or chassis ID, not case-sensitive), an optional **port** pattern (port ID or description), and one or more labels. `*` matches any text.
+
+Label values can take parts of the switch port: `{switch}` (the switch name), `{port}` (the port ID), and `{1}`, `{2}`, … for what each `*` matched, switch pattern first, then port pattern. Characters a label value cannot hold become `-` (port `Gi1/0/12` gives `Gi1-0-12`). Examples:
+
+| Switch | Port | Labels | Machine on `ams-r01-tor1` port `Ethernet12` gets |
+|---|---|---|---|
+| `ams-*` | | `site = ams`, `region = eu-west` | `site=ams`, `region=eu-west` |
+| `*-*-tor*` | | `site = {1}`, `rack = {2}` | `site=ams`, `rack=r01` |
+| `*` | | `switch = {switch}`, `port = {port}` | `switch=ams-r01-tor1`, `port=Ethernet12` |
+
+The dialog previews which machines match and the labels they get. Rules are listed under **Label rules** on the Machines page with the number of machines they match; a machine's **Labels** show which rule (or static IP entry) set each label.
+
+- A machine's own static IP entry wins over rules for the same label key.
+- When matching rules give one machine different values for the same key (e.g. `switch = {switch}` on a machine cabled to two switches), that key is not set and the rule shows a conflict.
+- Rule labels are set on machines in a cluster too. They do not change the machine's config, but a machine class selecting on them may pick a machine up.
+- The rule is the source of truth: a rule label removed or changed in Omni is set again within a minute. Remove or change the rule instead.
+- A label is removed when its rule is removed or changed, or when the machine's LLDP shows it is no longer on a matching switch. While LLDP cannot be read (just after a restart, machine disconnected, read errors) the labels stay. Omni CD records which keys come from rules in the `omni-cd/rule-labels` annotation.
+- Changes are recorded in the audit log as `label-rule-create`, `label-rule-update` and `label-rule-delete`.
+
+---
+
 ## Instances (`/instances`)
 
 ![Instances](instances.png)

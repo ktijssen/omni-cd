@@ -18,6 +18,10 @@ const router = createRouter({
       component: () => import('@/views/MachineClassesView.vue'),
     },
     {
+      path: '/machines/:id?',
+      component: () => import('@/views/MachinesView.vue'),
+    },
+    {
       path: '/repos',
       component: () => import('@/views/ReposView.vue'),
     },

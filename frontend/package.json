@@ -10,17 +10,17 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "monaco-editor": "^0.57.0",
+    "monaco-editor": "^0.58.0",
     "pinia": "^4.1.0",
-    "vue": "^3.5.44",
-    "vue-router": "^5.4.0"
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3"
   },
   "devDependencies": {
     "@typescript/typescript6": "^6.0.2",
-    "@vitejs/plugin-vue": "^6.0.10",
+    "@vitejs/plugin-vue": "^6.0.11",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
-    "vue-tsc": "^3.3.13"
+    "vite": "^8.4.0",
+    "vue-tsc": "^3.3.14"
   }
 }

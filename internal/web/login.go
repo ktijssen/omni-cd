@@ -35,7 +35,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB limit
-		ip := clientIP(r)
+		ip := s.clientIP(r)
 		bucket := s.loginBucketFor(ip)
 
 		bucket.mu.Lock()
@@ -100,6 +100,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // handleLogout clears the session cookie and redirects to /login (or / when auth is disabled).
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	// POST only: a GET logout can be triggered by any link or image on
+	// another site. Cross-site POSTs are rejected by crossOriginProtection.
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		if info, ok := s.sessions.Load(cookie.Value); ok {
 			si := info.(sessionInfo)
@@ -117,10 +124,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 	if s.authDisabled {
-		http.Redirect(w, r, "/", http.StatusFound)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/login", http.StatusFound)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
 // serveIndexHTML reads dist/index.html from the embedded FS and writes it to w.

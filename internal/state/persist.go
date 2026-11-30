@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"omni-cd/internal/config"
+	"omni-cd/internal/inventory"
 	"omni-cd/internal/maintenance"
 )
 
@@ -20,13 +21,15 @@ type Store interface {
 
 // PersistedState is the subset of AppState that survives restarts.
 type PersistedState struct {
-	LastReconcile       ReconcileInfo        `json:"lastReconcile"`
-	RepoClusterMap      map[string][]string  `json:"repoClusterMap,omitempty"`
-	RepoMachineClassMap map[string][]string  `json:"repoMachineClassMap,omitempty"`
-	Clusters            []ResourceInfo       `json:"clusters,omitempty"`
-	MachineClasses      []ResourceInfo       `json:"machineClasses,omitempty"`
-	ClustersEnabled     bool                 `json:"clustersEnabled"`
-	MaintenanceWindows  []maintenance.Window `json:"maintenanceWindows,omitempty"`
+	LastReconcile       ReconcileInfo         `json:"lastReconcile"`
+	RepoClusterMap      map[string][]string   `json:"repoClusterMap,omitempty"`
+	RepoMachineClassMap map[string][]string   `json:"repoMachineClassMap,omitempty"`
+	Clusters            []ResourceInfo        `json:"clusters,omitempty"`
+	MachineClasses      []ResourceInfo        `json:"machineClasses,omitempty"`
+	ClustersEnabled     bool                  `json:"clustersEnabled"`
+	MaintenanceWindows  []maintenance.Window  `json:"maintenanceWindows,omitempty"`
+	InventoryEntries    []inventory.Entry     `json:"inventoryEntries,omitempty"`
+	LabelRules          []inventory.LabelRule `json:"labelRules,omitempty"`
 }
 
 // save persists state (best-effort, logs errors).
@@ -78,6 +81,8 @@ func (s *AppState) saveState() error {
 		MachineClasses:      cloneResources(filteredMCs),
 		ClustersEnabled:     s.ClustersEnabled,
 		MaintenanceWindows:  s.maintenanceWindows,
+		InventoryEntries:    cloneEntries(s.inventory),
+		LabelRules:          cloneRules(s.labelRules),
 	}
 	s.mu.RUnlock()
 
@@ -124,6 +129,8 @@ func (s *AppState) loadState() error {
 	}
 
 	s.maintenanceWindows = ps.MaintenanceWindows
+	s.inventory = ps.InventoryEntries
+	s.labelRules = ps.LabelRules
 
 	return nil
 }

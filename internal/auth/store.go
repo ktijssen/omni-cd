@@ -82,10 +82,23 @@ func (s *Store) Validate(username, password string) bool {
 		if !errors.Is(err, ErrNotFound) {
 			slog.Error("Failed to look up user", "error", err, "component", "Auth")
 		}
+		// Spend the same bcrypt time as for a real user, so the response
+		// time does not tell which usernames exist.
+		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
 		return false
 	}
 	return bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) == nil
 }
+
+// dummyHash is a bcrypt hash at the cost real passwords are hashed with,
+// compared against for unknown usernames. It is generated once, on first use.
+var dummyHash = sync.OnceValue(func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("omni-cd-timing-equaliser"), bcrypt.DefaultCost)
+	if err != nil {
+		panic("auth: generating dummy bcrypt hash: " + err.Error())
+	}
+	return h
+})
 
 // GetDisplayName returns the display name for the given username, or the username
 // itself if no display name is set.

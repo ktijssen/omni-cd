@@ -6,10 +6,12 @@ services:
         APP_VERSION: ${APP_VERSION:-dev}
     restart: unless-stopped
     command: ["--config-path=/config/config.yaml"]
-    # Keep these in sync with webPort / metricsPort in config.yaml.
+    # Keep in sync with webPort in config.yaml. /metrics (no authentication)
+    # listens on 127.0.0.1 inside the container and is not published; to
+    # scrape it from the host, set metricsBindAddress: "0.0.0.0" in
+    # config.yaml and add "127.0.0.1:9090:9090" here.
     ports:
       - "8080:8080"
-      - "9090:9090"
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - ./data:/data

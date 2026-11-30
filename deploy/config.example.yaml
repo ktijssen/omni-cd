@@ -16,7 +16,9 @@ refreshInterval: 300       # seconds between git pull cycles
 
 webPort: "8080"
 metricsPort: "9090"
+metricsBindAddress: 127.0.0.1  # /metrics has no auth; "0.0.0.0" only if the port is not reachable from outside
 webhookSecret: ""          # HMAC secret for GitHub/GitLab webhook signatures
+trustedProxies: []         # reverse proxies (IPs/CIDRs) whose X-Forwarded-For is trusted
 
 adminPassword: ""          # bootstrap admin password (first-boot only)
 authDisabled: false        # true to skip login (development only)

@@ -242,3 +242,26 @@ tests:
       - equal:
           path: spec.template.spec.nodeSelector["kubernetes.io/os"]
           value: linux
+
+  - it: Should keep metrics on loopback when metrics are disabled
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  - it: Should bind metrics to all interfaces when metrics are enabled
+    set:
+      metrics.enabled: true
+      env:
+        - name: TZ
+          value: Europe/Amsterdam
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_BIND_ADDRESS
+            value: "0.0.0.0"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+            value: Europe/Amsterdam

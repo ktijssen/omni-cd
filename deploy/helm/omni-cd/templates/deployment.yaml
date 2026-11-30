@@ -9,7 +9,7 @@ spec:
   strategy:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  replicas: {{ .Values.replicaCount }}
+  replicas: 1
   selector:
     matchLabels:
       {{- include "omni-cd.selectorLabels" . | nindent 6 }}
@@ -47,9 +47,17 @@ spec:
               containerPort: {{ .Values.metrics.port }}
               protocol: TCP
             {{- end }}
-          {{- with .Values.env }}
+          {{- if or .Values.metrics.enabled .Values.env }}
           env:
+            {{- if .Values.metrics.enabled }}
+            # /metrics listens on 127.0.0.1 by default; open it to the pod
+            # network so Prometheus can scrape it through the metrics Service.
+            - name: METRICS_BIND_ADDRESS
+              value: "0.0.0.0"
+            {{- end }}
+            {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
           {{- with .Values.envFrom }}
           envFrom:

@@ -149,8 +149,101 @@ export interface SnapshotData {
   maintenanceWindows?: MaintenanceWindowView[]
   /** Zone maintenance window times are read in, e.g. "UTC" or "Europe/Amsterdam". */
   maintenanceTimezone?: string
+  /** Machines registered with Omni (live inventory). */
+  machines?: Machine[]
+  /** Machines planned in Omni CD, matched to registered machines by MAC. */
+  inventory?: InventoryEntryView[]
+  /** LLDP label rules with the machines they match. */
+  labelRules?: LabelRuleView[]
   logs: LogEntry[]
   logLevel: string
+}
+
+export interface MachineLink {
+  name: string
+  mac?: string
+  speedMbps?: number
+  up: boolean
+  description?: string
+}
+
+export interface MachineCPU {
+  description?: string
+  manufacturer?: string
+  cores?: number
+  threads?: number
+  frequencyMHz?: number
+}
+
+export interface MachineMemory {
+  sizeMB: number
+  description?: string
+}
+
+export interface MachineDisk {
+  path: string
+  model?: string
+  serial?: string
+  wwid?: string
+  type?: string
+  transport?: string
+  sizeBytes: number
+  systemDisk?: boolean
+  readonly?: boolean
+  busPath?: string
+  /** Device without hardware behind it (device-mapper, NVMe-oF volume). */
+  virtual?: boolean
+}
+
+export interface LLDPNeighbor {
+  /** The machine's interface the neighbor was seen on. */
+  link: string
+  chassisId?: string
+  systemName?: string
+  systemDescription?: string
+  portId?: string
+  portDescription?: string
+}
+
+export interface Machine {
+  /** Machine UUID (SMBIOS system UUID). */
+  id: string
+  hostname?: string
+  connected: boolean
+  maintenance: boolean
+  available: boolean
+  installed: boolean
+  powerState?: 'on' | 'off'
+  lastError?: string
+  cluster?: string
+  role?: 'controlplane' | 'worker'
+  talosVersion?: string
+  initialTalosVersion?: string
+  schematicId?: string
+  extensions?: string[]
+  kernelArgs?: string[]
+  secureBoot?: boolean
+  bootedWithUki?: boolean
+  arch?: string
+  platform?: string
+  region?: string
+  zone?: string
+  instanceType?: string
+  instanceId?: string
+  managementAddress?: string
+  addresses?: string[]
+  defaultGateways?: string[]
+  links?: MachineLink[]
+  cpus?: MachineCPU[]
+  memoryMB?: number
+  memoryModules?: MachineMemory[]
+  disks?: MachineDisk[]
+  labels?: Record<string, string>
+  /** Switch ports seen over LLDP (Talos 1.15+). */
+  lldp?: LLDPNeighbor[]
+  /** Result of the last LLDP read: "ok", "unavailable" or "error: …"; empty when not read. */
+  lldpStatus?: string
+  createdAt?: string
 }
 
 export interface ManifestStatus {
@@ -187,4 +280,61 @@ export interface MeResponse {
   role: string
   authDisabled: boolean
   oidcEnabled: boolean
+}
+
+export type InventoryState =
+  | 'waiting' | 'conflict' | 'unsupported' | 'in-cluster'
+  | 'pending' | 'configured' | 'active' | 'error'
+
+export interface InventoryEntry {
+  id: string
+  /** Optional; shown in Omni CD only. */
+  name?: string
+  /** Identifies the machine; lower-case colon notation, e.g. aa:bb:cc:dd:ee:ff. Either mac or lldp is set. */
+  mac?: string
+  /** Identifies the machine by the switch port it is cabled to (Talos 1.15+). */
+  lldp?: { switch: string; port: string }
+  /** Interface that gets the address, e.g. enp1s0f1; empty = the NIC with mac. */
+  interface?: string
+  /** Static address with prefix length, e.g. 10.0.12.11/24. */
+  address: string
+  gateway?: string
+  nameservers?: string[]
+  /** Labels Omni CD sets on the machine in Omni once it is matched. */
+  labels?: Record<string, string>
+  /** UUID of the machine the entry was last matched to (set by Omni CD). */
+  machineId?: string
+}
+
+export interface InventoryEntryView extends InventoryEntry {
+  status: { state: InventoryState; machineId?: string; message?: string }
+  /** The config patch Omni CD sends to Omni for this entry. */
+  patch?: string
+}
+
+/** Labels every machine that sees a matching switch (and port) over LLDP. */
+export interface LabelRule {
+  id: string
+  name: string
+  /** Matches the switch's system name or chassis ID; "*" matches any text. */
+  switch: string
+  /** Optionally matches the port ID or description; empty is any port. */
+  port?: string
+  /** Values may use {switch}, {port} and {1}, {2}, … for the *s. */
+  labels: Record<string, string>
+}
+
+export interface LabelRuleMachine {
+  id: string
+  hostname?: string
+  cluster?: string
+  labels: Record<string, string>
+  /** Keys another rule or port gives a different value: not set. */
+  conflicts?: string[]
+  /** Keys the machine's own inventory entry sets instead. */
+  overridden?: string[]
+}
+
+export interface LabelRuleView extends LabelRule {
+  machines: LabelRuleMachine[]
 }

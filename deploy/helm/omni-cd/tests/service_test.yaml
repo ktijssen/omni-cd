@@ -33,6 +33,18 @@ tests:
           path: spec.ports[0].port
           value: 8080
 
+  - it: Should not expose the metrics port on the UI Service
+    set:
+      metrics.enabled: true
+      service.type: LoadBalancer
+    asserts:
+      - lengthEqual:
+          path: spec.ports
+          count: 1
+      - equal:
+          path: spec.ports[0].name
+          value: http
+
   - it: Should set service annotations
     set:
       service.annotations:
