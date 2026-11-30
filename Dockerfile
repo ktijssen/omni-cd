@@ -1,5 +1,6 @@
-# Frontend build stage
-FROM node:26-alpine AS frontend
+# Frontend build stage. The bundle is the same for every platform, so it is
+# built once, natively, on the build machine.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 
 WORKDIR /frontend
 COPY frontend/package.json ./
@@ -8,18 +9,21 @@ COPY frontend/ .
 # Bundle only -- type checking runs via `task check`, not in the release build.
 RUN npm run build:app
 
-# Go build stage
-FROM golang:1.27-alpine AS builder
+# Go build stage. Runs natively on the build machine and cross-compiles for
+# the target platform, instead of building under QEMU emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 RUN apk add --no-cache git
 
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /internal/web/dist ./internal/web/dist
 ARG APP_VERSION=dev
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=${APP_VERSION}" -o /omni-cd ./cmd/omni-cd
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-X main.version=${APP_VERSION}" -o /omni-cd ./cmd/omni-cd
 
 # Runtime stage
 FROM alpine:3.24
