@@ -38,6 +38,39 @@ func (s *AppState) SetMachines(machines []omni.Machine) {
 	s.mu.Unlock()
 	s.notifyChange()
 	s.RequestInventorySync()
+	s.wakeLLDP()
+}
+
+// RequestLLDPRefresh asks the LLDP reader to read a machine's neighbors now,
+// or those of every machine when machineID is "".
+func (s *AppState) RequestLLDPRefresh(machineID string) {
+	s.mu.Lock()
+	if s.lldpRequests == nil {
+		s.lldpRequests = make(map[string]bool)
+	}
+	s.lldpRequests[machineID] = true
+	s.mu.Unlock()
+	s.wakeLLDP()
+}
+
+// TakeLLDPRequests returns and clears the machines passed to
+// RequestLLDPRefresh; all is true when every machine was requested.
+func (s *AppState) TakeLLDPRequests() (ids map[string]bool, all bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids, s.lldpRequests = s.lldpRequests, nil
+	return ids, ids[""]
+}
+
+// LLDPWake receives a value when the machine list changed or an LLDP
+// refresh was requested.
+func (s *AppState) LLDPWake() <-chan struct{} { return s.lldpWake }
+
+func (s *AppState) wakeLLDP() {
+	select {
+	case s.lldpWake <- struct{}{}:
+	default:
+	}
 }
 
 // SetLLDP stores the result of reading a machine's LLDP neighbors: status

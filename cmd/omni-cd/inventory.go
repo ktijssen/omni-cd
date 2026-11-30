@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 	"time"
 
 	"omni-cd/internal/inventory"
@@ -12,39 +11,60 @@ import (
 	"omni-cd/internal/state"
 )
 
-// inventoryResyncInterval is how often the inventory reconciler runs without
-// a trigger, to repair patches changed or removed in Omni by hand and to pick
-// up retries after a failed write.
-const inventoryResyncInterval = time.Minute
+// inventoryRetryInterval is how soon the inventory reconciler runs again
+// after a pass in which reading or writing Omni failed.
+const inventoryRetryInterval = time.Minute
 
-// watchInventory keeps Omni's config patches in line with the planned
-// machines. It runs when an entry changes, when the machine list from Omni
-// changes, and every inventoryResyncInterval.
+// watchInventory keeps Omni's config patches and machine labels in line with
+// the planned machines. It runs when an entry or label rule changes, when the
+// machine list or LLDP neighbors change, when Omni CD's patches or any
+// machine labels change in Omni (watchInventoryResources), and again after
+// inventoryRetryInterval when a pass failed.
 func watchInventory() {
-	ticker := time.NewTicker(inventoryResyncInterval)
-	defer ticker.Stop()
+	var retry <-chan time.Time
 	for {
 		select {
 		case <-appState.InventorySync():
 			// Let a burst of machine updates settle into one pass.
 			time.Sleep(2 * time.Second)
-		case <-ticker.C:
+		case <-retry:
 		}
-		reconcileInventory()
+		retry = nil
+		if !reconcileInventory() {
+			retry = time.After(inventoryRetryInterval)
+		}
 	}
 }
 
-func reconcileInventory() {
+// watchInventoryResources triggers the inventory reconciler when Omni CD's
+// config patches or machine labels change in Omni, e.g. when someone edits
+// or deletes them by hand, and after every (re)connect of the watch.
+func watchInventoryResources() {
+	for {
+		ctx, cancel := context.WithCancel(context.Background())
+		err := omni.WatchInventoryResources(ctx, appState.RequestInventorySync)
+		cancel()
+		if err != nil && !errors.Is(err, context.Canceled) {
+			logError("Inventory watch failed, retrying in 5s", "component", "Inventory", "error", err)
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+// reconcileInventory runs one inventory pass and reports whether it
+// succeeded; false means it should be retried.
+func reconcileInventory() bool {
 	entries := appState.GetInventoryEntries()
 	rules := appState.GetLabelRules()
 	if !appState.IsOmniConfigured() || !appState.MachinesLoaded() {
 		// Without the real machine list every patch would look orphaned.
-		return
+		// SetMachines triggers a pass once the list is known.
+		return true
 	}
 	existing, err := omni.ListInventoryPatches()
 	if err != nil {
 		logError("Inventory: failed to list config patches", "component", "Inventory", "error", err)
-		return
+		return false
 	}
 	labelSets, labelErr := omni.ListMachineLabels()
 	if labelErr != nil {
@@ -53,8 +73,9 @@ func reconcileInventory() {
 	managedLabels, allLabels := inventory.LabelStates(labelSets)
 	if len(entries) == 0 && len(rules) == 0 && len(existing) == 0 && len(managedLabels) == 0 {
 		appState.SetInventoryStatus(nil)
-		return
+		return labelErr == nil
 	}
+	ok := labelErr == nil
 
 	// Bind entries to their machines, and drop entries whose machine was
 	// deleted from Omni (their patches are cleaned up by Plan below).
@@ -87,6 +108,7 @@ func reconcileInventory() {
 		if a.Delete {
 			if err := omni.DeleteInventoryPatch(a.PatchID); err != nil {
 				logError("Inventory: failed to remove network patch", "component", "Inventory", "patch", a.PatchID, "machine", a.MachineID, "error", err)
+				ok = false
 				continue
 			}
 			logInfo("Inventory: removed network patch", "component", "Inventory", "patch", a.PatchID, "machine", a.MachineID)
@@ -95,6 +117,7 @@ func reconcileInventory() {
 		if err := omni.PutInventoryPatch(a.PatchID, a.MachineID, a.EntryID, a.EntryName, a.Data); err != nil {
 			logError("Inventory: failed to write network patch", "component", "Inventory", "machine", a.EntryName, "uuid", a.MachineID, "error", err)
 			statuses[a.EntryID] = inventory.Status{State: inventory.StateError, MachineID: a.MachineID, Message: "Writing the patch to Omni failed: " + err.Error()}
+			ok = false
 			continue
 		}
 		logInfo("Inventory: applied network patch", "component", "Inventory", "machine", a.EntryName, "uuid", a.MachineID, "patch", a.PatchID)
@@ -113,6 +136,7 @@ func reconcileInventory() {
 		for _, a := range inventory.PlanLabels(entries, rules, machines, managedLabels) {
 			if err := omni.SetInventoryLabels(a.MachineID, a.Labels, a.RuleKeys); err != nil {
 				logError("Inventory: failed to set machine labels", "component", "Inventory", "uuid", a.MachineID, "error", err)
+				ok = false
 				if a.EntryID != "" {
 					st := statuses[a.EntryID]
 					st.State, st.Message = inventory.StateError, "Setting labels in Omni failed: "+err.Error()
@@ -131,73 +155,5 @@ func reconcileInventory() {
 	}
 
 	appState.SetInventoryStatus(statuses)
-}
-
-// lldpPollInterval is how often LLDP neighbors are read from machines.
-const lldpPollInterval = time.Minute
-
-// lldpConcurrency limits parallel LLDP reads through Omni.
-const lldpConcurrency = 4
-
-// watchLLDP reads the LLDP neighbors of every connected machine on Talos
-// 1.15+ through Omni's Talos API proxy, for display and for inventory
-// entries that identify machines by switch port.
-func watchLLDP() {
-	ticker := time.NewTicker(lldpPollInterval)
-	defer ticker.Stop()
-	for {
-		pollLLDP()
-		<-ticker.C
-	}
-}
-
-var (
-	lldpErrMu   sync.Mutex
-	lldpLastErr = map[string]string{}
-)
-
-// lastLLDPError records the latest LLDP error of a machine ("" for success)
-// and reports whether it differs from the previous one.
-func lastLLDPError(machineID, status string) bool {
-	lldpErrMu.Lock()
-	defer lldpErrMu.Unlock()
-	changed := lldpLastErr[machineID] != status
-	lldpLastErr[machineID] = status
-	return changed
-}
-
-func pollLLDP() {
-	if !appState.IsOmniConfigured() || !appState.MachinesLoaded() {
-		return
-	}
-	sem := make(chan struct{}, lldpConcurrency)
-	var wg sync.WaitGroup
-	for _, m := range appState.GetMachines() {
-		if !m.Connected || !inventory.TalosAtLeast(m.TalosVersion, inventory.MinLLDPTalosMinor) {
-			continue
-		}
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(id string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			neighbors, err := omni.GetLLDPNeighbors(context.Background(), id)
-			switch {
-			case errors.Is(err, omni.ErrLLDPUnavailable):
-				appState.SetLLDP(id, "unavailable", nil)
-			case err != nil:
-				// Log once per distinct error; the last known neighbors are
-				// kept and the next poll retries.
-				status := "error: " + err.Error()
-				if lastLLDPError(id, status) {
-					logWarn("Inventory: reading LLDP neighbors failed", "component", "Inventory", "machine", id, "error", err)
-				}
-				appState.SetLLDP(id, status, nil)
-			default:
-				lastLLDPError(id, "")
-				appState.SetLLDP(id, "ok", neighbors)
-			}
-		}(m.ID)
-	}
-	wg.Wait()
+	return ok
 }

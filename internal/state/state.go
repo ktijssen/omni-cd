@@ -238,6 +238,8 @@ type AppState struct {
 	machinesLoaded      bool                        // machines reflects Omni (false until the first watch delivery)
 	lldp                map[string]lldpInfo         // Last LLDP read by machine ID
 	inventorySync       chan struct{}               // Wakes the inventory reconciler
+	lldpWake            chan struct{}               // Wakes the LLDP reader
+	lldpRequests        map[string]bool             // Machines to read LLDP from now ("" = all)
 	inventory           []inventory.Entry           // Planned machines (persisted)
 	inventoryStatus     map[string]inventory.Status // Computed by the inventory reconciler, by entry ID
 	labelRules          []inventory.LabelRule       // LLDP label rules (persisted)
@@ -257,6 +259,7 @@ func New(maxLogs int, omniEndpoint string, clustersEnabled bool, store Store) *A
 		Clusters:        []ResourceInfo{},
 		machines:        []omni.Machine{},
 		inventorySync:   make(chan struct{}, 1),
+		lldpWake:        make(chan struct{}, 1),
 		Logs:            []LogEntry{},
 		auditLog:        []AuditEntry{},
 		store:           store,

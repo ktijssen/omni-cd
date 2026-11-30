@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -128,4 +129,25 @@ func writeLabelRuleError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// handleLLDPRefresh asks the LLDP reader to read a machine's neighbors now
+// (body {"id": "<machine UUID>"}), or every machine's when id is empty.
+// LLDP is otherwise only read when a machine's status changes and every 30
+// minutes, so a cable moved on a running machine may show late without it.
+func (s *Server) handleLLDPRefresh(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	s.appState.RequestLLDPRefresh(strings.TrimSpace(req.ID))
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "ok"})
 }

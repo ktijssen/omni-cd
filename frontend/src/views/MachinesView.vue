@@ -135,7 +135,17 @@
         </div>
 
         <div class="info-card mc-section">
-          <div class="info-card-header"><span class="info-card-title">Network</span></div>
+          <div class="info-card-header">
+            <span class="info-card-title">Network</span>
+            <button
+              v-if="isAdmin && selected.connected && selected.lldpStatus !== 'unavailable'"
+              class="btn-omni"
+              style="margin-left:auto"
+              :disabled="lldpRefreshing"
+              title="Read the LLDP neighbors from the machine now. They are otherwise read when the machine connects, reboots or a link changes, and every 30 minutes."
+              @click="refreshLLDP(selected.id)"
+            >{{ lldpRefreshing ? 'Reading…' : 'Refresh LLDP' }}</button>
+          </div>
           <dl class="mc-dl">
             <dt>Addresses</dt><dd class="mono">{{ (selected.addresses ?? []).join(', ') || '—' }}</dd>
             <dt>Gateways</dt><dd class="mono">{{ (selected.defaultGateways ?? []).join(', ') || '—' }}</dd>
@@ -766,6 +776,23 @@ function primaryAddress(m: Machine): string {
 
 function macs(m: Machine): string[] {
   return (m.links ?? []).map(l => l.mac).filter((x): x is string => !!x)
+}
+
+const lldpRefreshing = ref(false)
+
+/** Asks Omni CD to read a machine's LLDP neighbors now; the result arrives with the next state update. */
+async function refreshLLDP(id: string) {
+  lldpRefreshing.value = true
+  try {
+    await fetch('/api/machines/lldp-refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    })
+  } finally {
+    // The read itself takes a moment; keep the button busy briefly.
+    setTimeout(() => { lldpRefreshing.value = false }, 2000)
+  }
 }
 
 function lldpText(m: Machine): string {
