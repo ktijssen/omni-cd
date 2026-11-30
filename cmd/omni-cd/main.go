@@ -312,18 +312,38 @@ func main() {
 		return latestMCDirs
 	}
 
-	// pollClusterStatuses fetches etcd backup status (not covered by the watch)
-	// as a 60s safety-net fallback. ClusterStatus and ControlPlaneStatus are
-	// streamed in real-time by WatchClusters.
+	// lastClusterStatuses is the latest snapshot from WatchClusters; nil while
+	// the watch is not connected.
+	var lastClusterStatusesMu sync.Mutex
+	var lastClusterStatuses map[string]omni.ClusterStatus
+	setLastClusterStatuses := func(statuses map[string]omni.ClusterStatus) {
+		lastClusterStatusesMu.Lock()
+		lastClusterStatuses = statuses
+		lastClusterStatusesMu.Unlock()
+	}
+
+	// pollClusterStatuses fills in the live status of clusters after a
+	// reconcile, which may have added clusters the last watch update did not
+	// cover. It reuses the watch's snapshot and only asks Omni while the
+	// watch is not connected (e.g. at startup).
 	pollClusterStatuses := func() {
-		statuses, err := omni.GetAllClusterReadyStatuses()
-		if err == nil && appState.UpdateClusterReadyStatuses(statuses) {
+		lastClusterStatusesMu.Lock()
+		statuses := lastClusterStatuses
+		lastClusterStatusesMu.Unlock()
+		if statuses == nil {
+			var err error
+			if statuses, err = omni.GetAllClusterReadyStatuses(); err != nil {
+				return
+			}
+		}
+		if appState.UpdateClusterReadyStatuses(statuses) {
 			appState.Save()
 		}
 	}
 
-	// startWatcher runs WatchClusters with automatic reconnect on failure.
-	// Falls back to a 60-second safety-net ticker so no state is permanently missed.
+	// startWatcher starts the Omni watches, each with automatic reconnect on
+	// failure. Omni CD only talks to Omni when something changes: there is no
+	// polling, and the cluster watch doubles as the Omni health check.
 	startWatcher := func() {
 		// startWatchdog cancels a watch's context when it has delivered no events
 		// for watchIdleTimeout, forcing its reconnect loop to re-establish the
@@ -371,42 +391,6 @@ func main() {
 					close(done)
 				}
 		}
-
-		// Safety-net: re-poll every 60s in case the watch misses an event.
-		go func() {
-			ticker := time.NewTicker(60 * time.Second)
-			defer ticker.Stop()
-			for range ticker.C {
-				pollClusterStatuses()
-			}
-		}()
-
-		// Dedicated health-check: poll CheckConnectivity frequently when Omni is
-		// up (10s) so outages are detected quickly, and less often when it is
-		// already down (3m) to avoid hammering an unavailable endpoint.
-		go func() {
-			wasHealthy := true
-			for {
-				if err := omni.Ping(); err != nil {
-					if wasHealthy {
-						logError("Omni endpoint is unreachable", "error", err)
-						wasHealthy = false
-					}
-					appState.SetOmniHealth("failed", err.Error())
-					time.Sleep(3 * time.Minute)
-				} else {
-					if !wasHealthy {
-						logInfo("Omni endpoint is reachable again")
-						wasHealthy = true
-						omniVersion := omni.GetOmniVersion()
-						appState.SetVersions(omniVersion)
-						logDebug("Omni version refreshed after reconnect", "version", omniVersion)
-					}
-					appState.SetOmniHealth("healthy", "")
-					time.Sleep(10 * time.Second)
-				}
-			}
-		}()
 
 		// Shared debounce for cluster config changes from any Omni watch source.
 		var pendingMu sync.Mutex
@@ -487,14 +471,20 @@ func main() {
 			pendingMu.Unlock()
 		}
 
-		// WatchClusters: real-time ClusterStatus + ControlPlaneStatus + Cluster phases.
+		// WatchClusters: real-time ClusterStatus + ControlPlaneStatus + Cluster phases
+		// + etcd backup status.
 		// Cluster Updated events are forwarded to addPending so config changes made
 		// in Omni trigger a targeted refresh without a second Cluster gRPC stream.
-		// Stream failures/recoveries update omniHealth directly — but only once
-		// omniConfigured is true (i.e. past startup) to avoid racing with the
-		// initial doReconcile which is the authoritative source during startup.
+		//
+		// This watch is also the Omni health check: the stream fails as soon as
+		// Omni goes away (gRPC keepalive catches silently dropped connections,
+		// see omni.Init), and the first update after reconnecting marks Omni
+		// healthy again. Health is only updated once omniConfigured is true
+		// (i.e. past startup) to avoid racing with the initial doReconcile,
+		// which is the authoritative source during startup.
 		go func() {
 			connected := false
+			unreachable := false
 			for {
 				ctx, cancel := context.WithCancel(context.Background())
 				beat, stopWatchdog := startWatchdog("clusters", cancel)
@@ -505,7 +495,15 @@ func main() {
 						if appState.IsOmniConfigured() {
 							appState.SetOmniHealth("healthy", "")
 						}
+						if unreachable {
+							unreachable = false
+							logInfo("Omni endpoint is reachable again")
+							omniVersion := omni.GetOmniVersion()
+							appState.SetVersions(omniVersion)
+							logDebug("Omni version refreshed after reconnect", "version", omniVersion)
+						}
 					}
+					setLastClusterStatuses(statuses)
 					omni.CacheClusterSnapshot(allIDs, tearingDown)
 					changed := appState.UpdateClusterReadyStatuses(statuses)
 					changed = appState.UpdateTearingDownStatuses(allIDs, tearingDown) || changed
@@ -520,12 +518,18 @@ func main() {
 				})
 				stopWatchdog()
 				cancel()
+				connected = false
+				setLastClusterStatuses(nil)
 				if err != nil && !errors.Is(err, context.Canceled) {
-					if connected && appState.IsOmniConfigured() {
+					if appState.IsOmniConfigured() {
 						appState.SetOmniHealth("failed", err.Error())
 					}
-					connected = false
-					logError("Cluster watch failed, retrying in 5s", "error", err)
+					if !unreachable {
+						unreachable = true
+						logError("Omni endpoint is unreachable, retrying every 5s", "error", err)
+					} else {
+						logDebug("Cluster watch failed, retrying in 5s", "error", err)
+					}
 				}
 				time.Sleep(5 * time.Second)
 			}
@@ -641,6 +645,7 @@ func main() {
 
 	// Write network patches for planned machines as they register with Omni.
 	go watchInventory()
+	go watchInventoryResources()
 	// Read LLDP neighbors (Talos 1.15+) for the Machines page and for static
 	// IPs that identify machines by switch port.
 	go watchLLDP()

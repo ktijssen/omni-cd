@@ -241,6 +241,7 @@ func (s *Server) Start() {
 	mux.HandleFunc("/api/maintenance-windows", s.requireRole("admin", s.handleMaintenanceWindows))
 	mux.HandleFunc("/api/inventory", s.requireRole("admin", s.handleInventory))
 	mux.HandleFunc("/api/inventory/label-rules", s.requireRole("admin", s.handleLabelRules))
+	mux.HandleFunc("/api/machines/lldp-refresh", s.requireRole("admin", s.handleLLDPRefresh))
 	mux.HandleFunc("/api/export-cluster", s.requireRole("admin", s.handleExportCluster))
 	mux.HandleFunc("/api/cluster-manifests", s.requireRole("viewer", s.handleClusterManifests))
 	mux.HandleFunc("/api/repos", s.requireRole("admin", s.handleRepos))

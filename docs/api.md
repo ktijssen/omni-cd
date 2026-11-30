@@ -145,6 +145,7 @@ Windows and their current status are part of the state snapshot (`maintenanceWin
 | `POST` | `/api/inventory` | admin | Plan a machine (body below, without `id`); returns it with its new `id` |
 | `PUT` | `/api/inventory` | admin | Replace the planned machine with the given `id` |
 | `DELETE` | `/api/inventory` | admin | Remove a planned machine `{"id":"…"}` |
+| `POST` | `/api/machines/lldp-refresh` | admin | Read a machine's LLDP neighbors now `{"id":"<machine UUID>"}`, or every machine's with an empty body; returns `202`, the result arrives in the state snapshot |
 
 Registered machines are in the state snapshot as `machines`; static IP assignments as `inventory`, each with its `status` (`state`, `machineId`, `message`) and the generated config `patch`.
 

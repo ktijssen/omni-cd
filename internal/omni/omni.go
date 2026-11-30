@@ -25,7 +25,9 @@ import (
 	"github.com/siderolabs/omni/client/pkg/template/operations"
 	"go.yaml.in/yaml/v4"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/status"
 )
 
 // ============================================================
@@ -172,14 +174,6 @@ func Init(endpoint, serviceAccountKey string) error {
 // ============================================================
 // Connectivity
 // ============================================================
-
-// Ping verifies Omni is reachable by opening a fresh connection each time,
-// bypassing the cached omniState. Use this for health polling so that
-// connectivity loss is detected even when the persistent gRPC client has
-// stale cached state.
-func Ping() error {
-	return TestConnectivity(omniEndpoint, omniServiceAccountKey)
-}
 
 // CheckConnectivity verifies that the Omni API is reachable by reading the
 // SysVersion resource.
@@ -789,8 +783,8 @@ func WatchMachineClasses(ctx context.Context, onUpdate func(content map[string]s
 	}
 }
 
-// WatchClusters watches ClusterStatus, ControlPlaneStatus, and Cluster resources
-// in real time. It calls onUpdate with the full current snapshot whenever anything
+// WatchClusters watches ClusterStatus, ControlPlaneStatus, Cluster,
+// MachineSetStatus and EtcdBackupOverallStatus resources in real time. It calls onUpdate with the full current snapshot whenever anything
 // changes. onClusterChange (may be nil) is called on every Cluster Updated event
 // so callers can detect config changes without a separate watch.
 // Blocks until ctx is cancelled — run in a goroutine.
@@ -823,6 +817,20 @@ func WatchClusters(
 		cosistate.WithBootstrapContents(true)); err != nil {
 		return err
 	}
+
+	// Etcd backup status is a single resource for all clusters. It is only
+	// extra information: when it cannot be watched, the cluster statuses are
+	// still delivered, without backup details (a nil channel never fires).
+	backupCh := make(chan safe.WrappedStateEvent[*omniapi.EtcdBackupOverallStatus], 4)
+	if err := safe.StateWatchKind[*omniapi.EtcdBackupOverallStatus](ctx, omniState, omniapi.NewEtcdBackupOverallStatus().Metadata(), backupCh,
+		cosistate.WithBootstrapContents(true)); err != nil {
+		if status.Code(err) != codes.PermissionDenied {
+			return err
+		}
+		backupCh = nil
+	}
+	var backupEnabled bool
+	var lastBackup time.Time
 
 	statusCache := make(map[string]ClusterStatus)
 	clusterPhases := make(map[string]resource.Phase)
@@ -890,6 +898,8 @@ func WatchClusters(
 		for k, v := range statusCache {
 			v.Phase = derivedClusterPhase(k, td[k])
 			v.Labels = clusterLabels[k]
+			v.BackupEnabled = backupEnabled
+			v.LastBackupTime = lastBackup
 			statuses[k] = v
 		}
 		onUpdate(statuses, allIDs, td)
@@ -917,8 +927,6 @@ func WatchClusters(
 					ControlPlaneReady:  spec.GetControlplaneReady(),
 					EtcdStatus:         existing.EtcdStatus,
 					WireGuardStatus:    existing.WireGuardStatus,
-					BackupEnabled:      existing.BackupEnabled,
-					LastBackupTime:     existing.LastBackupTime,
 					Phase:              clusterPhaseString(spec.GetPhase()),
 				}
 				if cs.EtcdStatus == "" {
@@ -1035,8 +1043,43 @@ func WatchClusters(
 				}
 			}
 			notify()
+		case event := <-backupCh:
+			switch event.Type() {
+			case cosistate.Created, cosistate.Updated:
+				r, err := event.Resource()
+				if err != nil {
+					continue
+				}
+				backupEnabled, lastBackup = backupInfo(r)
+			case cosistate.Destroyed:
+				backupEnabled, lastBackup = false, time.Time{}
+			case cosistate.Errored:
+				if status.Code(event.Error()) != codes.PermissionDenied {
+					return event.Error()
+				}
+				backupCh = nil
+				continue
+			default:
+				continue
+			}
+			notify()
 		}
 	}
+}
+
+// backupInfo returns whether etcd backups are enabled and when the last one
+// was taken (zero when unknown or disabled).
+func backupInfo(r *omniapi.EtcdBackupOverallStatus) (enabled bool, last time.Time) {
+	spec := r.TypedSpec().Value
+	enabled = spec.GetConfigurationName() != "disabled"
+	if enabled {
+		if lbs := spec.GetLastBackupStatus(); lbs != nil {
+			if t := lbs.GetLastBackupTime(); t != nil {
+				last = t.AsTime()
+			}
+		}
+	}
+	return enabled, last
 }
 
 // ClusterStatus holds relevant status fields from the Omni ClusterStatus resource.
@@ -1167,16 +1210,7 @@ func GetAllClusterReadyStatuses() (map[string]ClusterStatus, error) {
 	backupStatus, err := safe.StateGet[*omniapi.EtcdBackupOverallStatus](ctx, omniState,
 		omniapi.NewEtcdBackupOverallStatus().Metadata())
 	if err == nil {
-		spec := backupStatus.TypedSpec().Value
-		backupEnabled := spec.GetConfigurationName() != "disabled"
-		var lastBackup time.Time
-		if backupEnabled {
-			if lbs := spec.GetLastBackupStatus(); lbs != nil {
-				if t := lbs.GetLastBackupTime(); t != nil {
-					lastBackup = t.AsTime()
-				}
-			}
-		}
+		backupEnabled, lastBackup := backupInfo(backupStatus)
 		for id, cs := range result {
 			cs.BackupEnabled = backupEnabled
 			cs.LastBackupTime = lastBackup
