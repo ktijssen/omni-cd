@@ -69,6 +69,22 @@ task                         # List all available tasks
 
 ---
 
+## Releasing
+
+Releases go through a `release/<tag>` pull request, prepared by `hack/release.sh` (the same flow as the Sidero Labs projects). It needs Docker for [release-tool](https://github.com/siderolabs/release-tool) and the GitHub CLI.
+
+```bash
+task release:prepare TAG=v0.7.2   # release/v0.7.2 from origin/main: hack/VERSION, Helm chart, CHANGELOG.md, commit
+git show                          # check the release commit
+task release:pr TAG=v0.7.2        # push the branch and open the PR with the release notes
+```
+
+`prepare` fails on uncommitted changes or an existing tag. The commit is `release(<tag>): prepare release`, signed off (and signed, if your Git config signs commits). The release notes cover the commits since the previous release, which `prepare` writes to `hack/release.toml`.
+
+Merging the PR publishes the release: the image, the Helm chart, the tag and the GitHub Release with the same notes. A failed publish can be re-run from the Actions tab (**Build** → **Run workflow** on `main`).
+
+---
+
 ## Troubleshooting
 
 | Problem | Likely Cause | Fix |

@@ -104,6 +104,20 @@ tasks:
       - task: frontend:typecheck
 
   # Version tasks
+  release:prepare:
+    desc: Create the release/<TAG> branch with version bump, changelog and commit (TAG=vX.Y.Z)
+    requires:
+      vars: [TAG]
+    cmds:
+      - ./hack/release.sh prepare {{.TAG}}
+
+  release:pr:
+    desc: Push release/<TAG> and open the release PR (TAG=vX.Y.Z)
+    requires:
+      vars: [TAG]
+    cmds:
+      - ./hack/release.sh pr {{.TAG}}
+
   version:bump:
     desc: Sync Helm chart version from hack/VERSION
     cmds:
