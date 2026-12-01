@@ -1,0 +1,12 @@
+# Release notes and CHANGELOG.md settings for ghcr.io/siderolabs/release-tool,
+# used by hack/release.sh.
+
+# commit to be tagged for the new release
+commit = "HEAD"
+
+# the release the notes start from; hack/release.sh prepare sets it
+previous = "v0.7.1"
+
+project_name = "Omni CD"
+github_repo = "ktijssen/omni-cd"
+match_deps = "^github.com/((talos-systems|siderolabs|cosi-project)/[a-zA-Z0-9-]+)$"
