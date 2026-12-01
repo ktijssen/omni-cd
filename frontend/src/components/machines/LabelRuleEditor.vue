@@ -178,7 +178,7 @@ async function save() {
 .lr-help { font-size: 12px; color: var(--text-muted); line-height: 1.5; margin: -8px 0 16px; }
 .lr-req { color: var(--red); }
 .lr-opt { color: var(--text-dim); margin-left: 4px; }
-.lr-mono { font-family: 'SF Mono', 'Fira Code', monospace; }
+.lr-mono { font-family: var(--font-mono); }
 .lr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .lr-row .repo-form-group { margin-bottom: 0; }
 .lr-hint { margin-top: 6px; font-size: 12px; color: var(--text-faint); line-height: 1.5; }
@@ -188,7 +188,7 @@ async function save() {
 .lr-eq { color: var(--text-faint); }
 .lr-remove { background: none; border: none; color: var(--text-faint); cursor: pointer; padding: 4px 6px; font-size: 12px; }
 .lr-remove:hover { color: var(--red); }
-.lr-link { background: none; border: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; font-family: inherit; }
+.lr-link { background: none; border: none; padding: 0; color: var(--accent-text); font-size: 12px; cursor: pointer; font-family: inherit; }
 .lr-link:hover { text-decoration: underline; }
 .lr-preview { margin: 4px 0 14px; padding: 10px 12px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; }
 .lr-preview-title { font-size: 12px; font-weight: 600; color: var(--text); }

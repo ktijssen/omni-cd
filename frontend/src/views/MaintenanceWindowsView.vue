@@ -173,7 +173,7 @@ async function doDelete() {
   font-size: 12px; line-height: 1; padding: 5px 8px; border-radius: 4px; text-decoration: none;
   border: 1px solid var(--border-strong); background: var(--input-bg); color: var(--text-2);
 }
-.mw-chip:hover { border-color: var(--accent); color: var(--accent); }
+.mw-chip:hover { border-color: var(--accent); color: var(--accent-text); }
 .mw-chip.off { color: var(--text-faint); }
 .mw-chip.gone { color: var(--red); border-style: dashed; }
 .mw-selector { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }

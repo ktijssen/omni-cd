@@ -352,16 +352,16 @@ async function save() {
 .inv-label-eq { color: var(--text-faint); }
 .inv-label-remove { background: none; border: none; color: var(--text-faint); cursor: pointer; padding: 4px 6px; font-size: 12px; }
 .inv-label-remove:hover { color: var(--red); }
-.inv-link { background: none; border: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; font-family: inherit; }
+.inv-link { background: none; border: none; padding: 0; color: var(--accent-text); font-size: 12px; cursor: pointer; font-family: inherit; }
 .inv-link:hover { text-decoration: underline; }
 .inv-hint-block { margin: -6px 0 14px; line-height: 1.5; }
 .inv-machine { margin: -10px 0 14px; padding: 10px 12px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; }
 .inv-machine-name { font-size: 13px; font-weight: 600; color: var(--text-strong); }
-.inv-machine-sub { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+.inv-machine-sub { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-top: 2px; }
 .inv-machine + .inv-help { margin-top: 0; }
 .inv-req { color: var(--red); }
 .inv-opt { color: var(--text-dim); margin-left: 4px; }
-.inv-mono { font-family: 'SF Mono', 'Fira Code', monospace; }
+.inv-mono { font-family: var(--font-mono); }
 .inv-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .inv-hint { margin-top: 6px; font-size: 12px; color: var(--text-faint); }
 @media (max-width: 520px) { .inv-row { grid-template-columns: 1fr; gap: 0; } }

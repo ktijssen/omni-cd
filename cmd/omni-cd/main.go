@@ -1123,50 +1123,32 @@ func doReconcile(gitClient *git.MultiClient, rec *reconciler.Reconciler, cfg *co
 	logInfo("Reconcile finished")
 }
 
-func logDebug(msg string, attrs ...any) {
-	// Add component as first attribute
-	allAttrs := append([]any{"component", "Main"}, attrs...)
-	slog.Debug(msg, allAttrs...)
+func logDebug(msg string, attrs ...any) { logAt(slog.LevelDebug, "DEBUG", msg, attrs) }
+func logInfo(msg string, attrs ...any)  { logAt(slog.LevelInfo, "INFO", msg, attrs) }
+func logWarn(msg string, attrs ...any)  { logAt(slog.LevelWarn, "WARN", msg, attrs) }
+func logError(msg string, attrs ...any) { logAt(slog.LevelError, "ERROR", msg, attrs) }
 
-	// Only add to web UI if this level is enabled
-	if appState != nil && slog.Default().Enabled(nil, slog.LevelDebug) {
-		displayMsg := formatLogMessage("DEBUG", msg, allAttrs...)
-		appState.AddLog("DEBUG", "Main", displayMsg)
+// logAt logs to stdout and, when the level is enabled, to the web UI log. The
+// component is "Main" unless the caller passes its own "component" attribute.
+func logAt(level slog.Level, levelName, msg string, attrs []any) {
+	component, allAttrs := withComponent("Main", attrs)
+	slog.Log(context.Background(), level, msg, allAttrs...)
+	if appState != nil && slog.Default().Enabled(context.Background(), level) {
+		appState.AddLog(levelName, component, formatLogMessage(levelName, msg, allAttrs...))
 	}
 }
 
-func logInfo(msg string, attrs ...any) {
-	// Add component as first attribute
-	allAttrs := append([]any{"component", "Main"}, attrs...)
-	slog.Info(msg, allAttrs...)
-
-	// Only add to web UI if this level is enabled
-	if appState != nil && slog.Default().Enabled(nil, slog.LevelInfo) {
-		displayMsg := formatLogMessage("INFO", msg, allAttrs...)
-		appState.AddLog("INFO", "Main", displayMsg)
+// withComponent returns the "component" attribute in attrs, or adds
+// def as the component when there is none, so it is never logged twice.
+func withComponent(def string, attrs []any) (string, []any) {
+	for i := 0; i+1 < len(attrs); i += 2 {
+		if key, ok := attrs[i].(string); ok && key == "component" {
+			if val, ok := attrs[i+1].(string); ok {
+				return val, attrs
+			}
+		}
 	}
-}
-
-func logWarn(msg string, attrs ...any) {
-	allAttrs := append([]any{"component", "Main"}, attrs...)
-	slog.Warn(msg, allAttrs...)
-
-	if appState != nil && slog.Default().Enabled(nil, slog.LevelWarn) {
-		displayMsg := formatLogMessage("WARN", msg, allAttrs...)
-		appState.AddLog("WARN", "Main", displayMsg)
-	}
-}
-
-func logError(msg string, attrs ...any) {
-	// Add component as first attribute
-	allAttrs := append([]any{"component", "Main"}, attrs...)
-	slog.Error(msg, allAttrs...)
-
-	// Only add to web UI if this level is enabled
-	if appState != nil && slog.Default().Enabled(nil, slog.LevelError) {
-		displayMsg := formatLogMessage("ERROR", msg, allAttrs...)
-		appState.AddLog("ERROR", "Main", displayMsg)
-	}
+	return def, append([]any{"component", def}, attrs...)
 }
 
 // formatLogMessage formats a message with key-value pairs as JSON for display

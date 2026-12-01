@@ -131,7 +131,7 @@ async function submit() {
   color: var(--text-strong);
   letter-spacing: -0.4px;
 }
-.auth-logo-text span { color: var(--accent); }
+.auth-logo-text span { color: var(--accent-text); }
 .auth-card {
   width: 100%;
   max-width: 360px;
@@ -152,8 +152,8 @@ async function submit() {
   margin-bottom: 22px;
 }
 .auth-error {
-  background: rgba(248, 113, 113, 0.08);
-  border: 1px solid rgba(248, 113, 113, 0.25);
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 25%, transparent);
   border-radius: 8px;
   color: var(--red);
   font-size: 13px;
@@ -186,7 +186,7 @@ async function submit() {
   font-family: inherit;
 }
 .auth-field input:focus { border-color: var(--accent); }
-.auth-field input::placeholder { color: var(--border-strong); }
+.auth-field input::placeholder { color: var(--text-faint); }
 .auth-field input:disabled { opacity: 0.4; cursor: not-allowed; }
 .confirm-msg {
   font-size: 12px;
@@ -205,7 +205,7 @@ async function submit() {
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: var(--border-strong);
+  color: var(--text-faint);
   transition: color 0.15s;
 }
 .pw-check.met { color: var(--green); }
@@ -232,6 +232,6 @@ async function submit() {
 .auth-footer {
   margin-top: 20px;
   font-size: 11px;
-  color: var(--border-strong);
+  color: var(--text-faint);
 }
 </style>

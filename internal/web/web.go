@@ -208,6 +208,7 @@ func (s *Server) Start() {
 	mux.HandleFunc("/api/login-config", s.handleLoginConfig)
 	mux.HandleFunc("/api/setup-status", s.handleSetupStatus)
 	mux.HandleFunc("/assets/", s.handleStaticAsset)
+	mux.HandleFunc("/healthz", handleHealthz)
 
 	// OIDC SSO routes — public (the handlers check OIDC is enabled)
 	mux.HandleFunc("/auth/login", s.handleOIDCLogin)
@@ -291,6 +292,20 @@ func (s *Server) Start() {
 			slog.Error("Web server failed", "error", err, "component", "Web")
 		}
 	}()
+}
+
+// handleHealthz answers the Kubernetes liveness and readiness probes. It only
+// shows that the web server is serving requests: it deliberately does not
+// check Omni or Git, so an outage there never gets the pod restarted.
+func handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte("ok\n"))
 }
 
 // handleWebSocket upgrades HTTP connection to WebSocket and manages client lifecycle.

@@ -34,7 +34,7 @@
             v-if="repoUrl(rc.name)"
             :href="repoUrl(rc.name)"
             target="_blank"
-            style="color:var(--accent);text-decoration:none"
+            style="color: var(--accent-text);text-decoration:none"
           >{{ repoUrl(rc.name) }}</a>
           <span v-else>—</span>
         </div>

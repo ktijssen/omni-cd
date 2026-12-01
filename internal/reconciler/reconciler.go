@@ -54,7 +54,10 @@ func (r *Reconciler) ForceDeleteFromDirs(clustersDirs, mcDirs []string) {
 
 func (r *Reconciler) logDebug(msg string, attrs ...any) {
 	component := extractComponent(attrs...)
-	allAttrs := append([]any{"component", component}, attrs...)
+	allAttrs := attrs
+	if component == "" {
+		allAttrs = append([]any{"component", component}, attrs...)
+	}
 	slog.Debug(msg, allAttrs...)
 
 	if slog.Default().Enabled(nil, slog.LevelDebug) {
@@ -65,7 +68,10 @@ func (r *Reconciler) logDebug(msg string, attrs ...any) {
 
 func (r *Reconciler) logInfo(msg string, attrs ...any) {
 	component := extractComponent(attrs...)
-	allAttrs := append([]any{"component", component}, attrs...)
+	allAttrs := attrs
+	if component == "" {
+		allAttrs = append([]any{"component", component}, attrs...)
+	}
 	slog.Info(msg, allAttrs...)
 
 	if slog.Default().Enabled(nil, slog.LevelInfo) {
@@ -76,7 +82,10 @@ func (r *Reconciler) logInfo(msg string, attrs ...any) {
 
 func (r *Reconciler) logWarn(msg string, attrs ...any) {
 	component := extractComponent(attrs...)
-	allAttrs := append([]any{"component", component}, attrs...)
+	allAttrs := attrs
+	if component == "" {
+		allAttrs = append([]any{"component", component}, attrs...)
+	}
 	slog.Warn(msg, allAttrs...)
 
 	if slog.Default().Enabled(nil, slog.LevelWarn) {
@@ -87,7 +96,10 @@ func (r *Reconciler) logWarn(msg string, attrs ...any) {
 
 func (r *Reconciler) logError(msg string, attrs ...any) {
 	component := extractComponent(attrs...)
-	allAttrs := append([]any{"component", component}, attrs...)
+	allAttrs := attrs
+	if component == "" {
+		allAttrs = append([]any{"component", component}, attrs...)
+	}
 	slog.Error(msg, allAttrs...)
 
 	if slog.Default().Enabled(nil, slog.LevelError) {

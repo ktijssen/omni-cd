@@ -174,19 +174,23 @@ envFrom: []
 # - secretRef:
 #     name: extra-credentials
 
+# -- Liveness probe. /healthz only checks that the web server responds, so an
+# -- Omni or Git outage never restarts the pod.
 livenessProbe:
   httpGet:
-    path: /
+    path: /healthz
     port: http
   initialDelaySeconds: 10
   periodSeconds: 30
+  timeoutSeconds: 5
 
 readinessProbe:
   httpGet:
-    path: /
+    path: /healthz
     port: http
   initialDelaySeconds: 5
   periodSeconds: 10
+  timeoutSeconds: 5
 
 podAnnotations: {}
 

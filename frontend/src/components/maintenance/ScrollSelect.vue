@@ -185,12 +185,12 @@ onBeforeUnmount(close)
 .ss-list {
   position: fixed; z-index: 3100; margin: 0; padding: 0; list-style: none; box-sizing: border-box;
   overflow-y: auto; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  box-shadow: var(--shadow-dropdown); scrollbar-width: thin; scrollbar-color: var(--border) transparent;
 }
 .ss-option {
   height: var(--ss-row); line-height: var(--ss-row); padding: 0 12px;
   font-size: 13px; color: var(--text-2); cursor: pointer; font-variant-numeric: tabular-nums;
 }
 .ss-option.active { background: var(--surface-2); color: var(--text-strong); }
-.ss-option.selected { color: var(--accent); font-weight: 600; }
+.ss-option.selected { color: var(--accent-text); font-weight: 600; }
 </style>
