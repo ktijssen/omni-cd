@@ -20,7 +20,7 @@
             <span :class="healthBadgeClass">{{ healthLabel }}</span>
           </div>
           <div class="info-card-value">
-            <a v-if="state?.omniEndpoint" :href="state.omniEndpoint" target="_blank" style="color:var(--accent);text-decoration:none">{{ state.omniEndpoint }}</a>
+            <a v-if="state?.omniEndpoint" :href="state.omniEndpoint" target="_blank" style="color: var(--accent-text);text-decoration:none">{{ state.omniEndpoint }}</a>
             <span v-else style="color:var(--text-faint)">Not configured</span>
           </div>
           <div class="info-card-sub">

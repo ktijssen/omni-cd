@@ -173,10 +173,16 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
-          value: /
+          value: /healthz
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.initialDelaySeconds
           value: 10
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.timeoutSeconds
+          value: 5
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.initialDelaySeconds
           value: 5
@@ -185,14 +191,14 @@ tests:
     set:
       livenessProbe:
         httpGet:
-          path: /healthz
+          path: /custom
           port: http
         initialDelaySeconds: 60
         periodSeconds: 15
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
-          value: /healthz
+          value: /custom
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.initialDelaySeconds
           value: 60

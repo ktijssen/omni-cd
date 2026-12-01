@@ -105,6 +105,7 @@ All endpoints require an active session cookie unless `AUTH_DISABLED=true`. View
 | `POST` | `/logout` | Invalidate current session (`GET` returns `405`) |
 | `GET` | `/auth/login` | Initiate OIDC login flow |
 | `GET` | `/auth/callback` | OIDC callback |
+| `GET` | `/healthz` | Health check for liveness and readiness probes. Returns `200 ok` while the web server is serving; does not check Omni or Git. No authentication |
 
 Cross-site `POST`, `PUT`, `PATCH` and `DELETE` requests from a browser (marked by `Sec-Fetch-Site: cross-site`, or an `Origin` that does not match the `Host`) are rejected with `403` on every endpoint, including `/login`. Requests without these headers, such as from `curl` or webhooks, are not affected.
 

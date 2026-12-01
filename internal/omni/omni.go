@@ -1263,12 +1263,30 @@ func GetAllClusterReadyStatuses() (map[string]ClusterStatus, error) {
 	return result, nil
 }
 
-// DeleteCluster deletes a cluster from Omni.
+// clusterDeleteTimeout bounds DeleteCluster. The delete tears the cluster
+// down in phases and destroys each resource once Omni has released it, which
+// takes several minutes for a cluster with machines.
+const clusterDeleteTimeout = 15 * time.Minute
+
+// DeleteCluster deletes a cluster from Omni and waits until it is gone.
 func DeleteCluster(id string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), clusterDeleteTimeout)
 	defer cancel()
 	return operations.DeleteCluster(ctx, id, io.Discard, omniState,
 		operations.SyncOptions{})
+}
+
+// IsNotFound reports whether err means the requested resource does not exist
+// in Omni.
+func IsNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	if cosistate.IsNotFoundError(err) {
+		return true
+	}
+	st, ok := status.FromError(err)
+	return ok && st.Code() == codes.NotFound
 }
 
 // ExportCluster exports a cluster configuration as cluster template YAML.

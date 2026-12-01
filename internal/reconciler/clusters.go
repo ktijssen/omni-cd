@@ -484,6 +484,10 @@ func (r *Reconciler) RefreshSingleCluster(dir, id string) {
 		if omni.IsClusterTemplateManaged(id) {
 			r.logWarn("No template found for managed cluster", "component", "Clusters", "cluster", id)
 			liveContent, err := omni.GetLiveCluster(id)
+			if omni.IsNotFound(err) {
+				r.removeDeletedCluster(id)
+				return
+			}
 			if err != nil {
 				r.logError("Failed to fetch live cluster data for orphaned cluster", "component", "Clusters", "cluster", id, "error", err)
 				r.state.UpsertClusterStatus(id, "orphaned")
@@ -511,6 +515,10 @@ func (r *Reconciler) RefreshSingleCluster(dir, id string) {
 		// Unmanaged cluster — populate live info.
 		r.logInfo("Refreshing unmanaged cluster from Omni", "component", "Clusters", "cluster", id)
 		liveContent, err := omni.GetLiveCluster(id)
+		if omni.IsNotFound(err) {
+			r.removeDeletedCluster(id)
+			return
+		}
 		if err != nil {
 			r.logError("Failed to fetch live cluster data", "component", "Clusters", "cluster", id, "error", err)
 			return
@@ -894,6 +902,14 @@ func (r *Reconciler) DeleteSingleCluster(id string) {
 	r.logInfo("Cluster delete initiated in Omni", "component", "Clusters", "cluster", id)
 	// Keep 'deleting' status — the watcher's UpdateTearingDownStatuses will
 	// remove the card once the cluster disappears from Omni's live list.
+}
+
+// removeDeletedCluster drops a cluster that no longer exists in Omni and
+// has no template in Git, e.g. right after it was deleted.
+func (r *Reconciler) removeDeletedCluster(id string) {
+	r.logInfo("Cluster no longer exists in Omni, removing from state", "component", "Clusters", "cluster", id)
+	r.state.RemoveCluster(id)
+	r.state.Save()
 }
 
 // DeleteClusters deletes clusters from Omni that no longer exist in Git.

@@ -7,53 +7,54 @@ window.MonacoEnvironment = {
   },
 }
 
-const OMNICD_THEME = 'omnicd-dark'
-const OMNICD_THEME_LIGHT = 'omnicd-light'
+/** A CSS colour token of the theme in effect, as #rrggbb[aa] for Monaco. */
+function tokenColor(name: string): string {
+  const probe = document.createElement('span')
+  probe.style.color = `var(${name})`
+  document.body.appendChild(probe)
+  const parts = (getComputedStyle(probe).color.match(/[\d.]+/g) ?? []).map(Number)
+  probe.remove()
+  const [r = 0, g = 0, b = 0, a = 1] = parts
+  const hex = (n: number) => Math.round(n).toString(16).padStart(2, '0')
+  return '#' + hex(r) + hex(g) + hex(b) + (a < 1 ? hex(a * 255) : '')
+}
 
-monaco.editor.defineTheme(OMNICD_THEME, {
-  base: 'vs-dark',
-  inherit: true,
-  rules: [],
-  colors: {
-    'editor.background': '#101118',
-    'editor.lineHighlightBackground': '#101118',
-    'editorLineNumber.foreground': '#5b5c64',
-    'editorLineNumber.activeForeground': '#9fa1a6',
-    'editorGutter.background': '#101118',
-    'editorIndentGuide.background1': '#2c2e38',
-    'editorIndentGuide.activeBackground1': '#3a3d4a',
-    'editorWidget.background': '#1f222e',
-    'editorWidget.border': '#2c2e38',
-    'editorHoverWidget.background': '#1f222e',
-    'editorHoverWidget.border': '#2c2e38',
-    'editorStickyScroll.background': '#101118',
-    'scrollbarSlider.background': '#2c2e3899',
-    'scrollbarSlider.hoverBackground': '#3a3d4a99',
-  },
-})
-
-// Monaco needs literal colours; these match the light tokens in main.css.
-monaco.editor.defineTheme(OMNICD_THEME_LIGHT, {
-  base: 'vs',
-  inherit: true,
-  rules: [],
-  colors: {
-    'editor.background': '#f4f5f7',
-    'editor.lineHighlightBackground': '#f4f5f7',
-    'editorLineNumber.foreground': '#888b94',
-    'editorLineNumber.activeForeground': '#4f525b',
-    'editorGutter.background': '#f4f5f7',
-    'editorIndentGuide.background1': '#dcdfe5',
-    'editorIndentGuide.activeBackground1': '#c3c7d0',
-    'editorWidget.background': '#ffffff',
-    'editorWidget.border': '#dcdfe5',
-    'editorHoverWidget.background': '#ffffff',
-    'editorHoverWidget.border': '#dcdfe5',
-    'editorStickyScroll.background': '#f4f5f7',
-    'scrollbarSlider.background': '#c3c7d099',
-    'scrollbarSlider.hoverBackground': '#888b9499',
-  },
-})
+/** Defines the Monaco theme for theme from the CSS tokens in main.css, so the
+ *  editor follows the app's colours, and returns its name. */
+function defineEditorTheme(theme: string): string {
+  const name = 'omnicd-' + theme
+  const bg = tokenColor('--bg')
+  const syntax = (token: string, v: string) => ({ token, foreground: tokenColor(v).slice(1, 7) })
+  monaco.editor.defineTheme(name, {
+    base: theme === 'light' ? 'vs' : 'vs-dark',
+    inherit: true,
+    rules: [
+      syntax('type', '--syntax-key'),
+      syntax('string', '--syntax-string'),
+      syntax('number', '--syntax-constant'),
+      syntax('keyword', '--syntax-keyword'),
+      { ...syntax('comment', '--text-muted'), fontStyle: 'italic' },
+    ],
+    colors: {
+      'editor.background': bg,
+      'editor.foreground': tokenColor('--text-2'),
+      'editor.lineHighlightBackground': bg,
+      'editorLineNumber.foreground': tokenColor('--text-dim'),
+      'editorLineNumber.activeForeground': tokenColor('--text-muted'),
+      'editorGutter.background': bg,
+      'editorIndentGuide.background1': tokenColor('--border'),
+      'editorIndentGuide.activeBackground1': tokenColor('--border-strong'),
+      'editorWidget.background': tokenColor('--surface-hover'),
+      'editorWidget.border': tokenColor('--border'),
+      'editorHoverWidget.background': tokenColor('--surface-hover'),
+      'editorHoverWidget.border': tokenColor('--border'),
+      'editorStickyScroll.background': bg,
+      'scrollbarSlider.background': tokenColor('--surface-3'),
+      'scrollbarSlider.hoverBackground': tokenColor('--text-dim'),
+    },
+  })
+  return name
+}
 </script>
 
 <script setup lang="ts">
@@ -72,7 +73,7 @@ let instance: monaco.editor.IStandaloneCodeEditor | undefined
 
 // Monaco's theme is global; follow the app's colour theme.
 const { resolved } = useTheme()
-const editorTheme = () => (resolved.value === 'light' ? OMNICD_THEME_LIGHT : OMNICD_THEME)
+const editorTheme = () => defineEditorTheme(resolved.value)
 watch(resolved, () => monaco.editor.setTheme(editorTheme()))
 
 watch(
@@ -89,7 +90,7 @@ watch(
       domReadOnly: props.readOnly ?? true,
       automaticLayout: true,
       fontSize: 13,
-      fontFamily: "'SF Mono','Fira Code',monospace",
+      fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono'),
       lineNumbersMinChars: 3,
       lineDecorationsWidth: 5,
       minimap: { enabled: false },

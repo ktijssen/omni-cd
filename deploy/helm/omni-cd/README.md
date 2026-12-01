@@ -286,8 +286,8 @@ The chart always runs a single replica: Omni CD keeps its state in an SQLite dat
 | `resources` | `{}` | Pod resource requests and limits |
 | `env` | `[]` | Extra container env vars (merged into the Pod spec; override individual config values via `LOG_LEVEL` etc.) |
 | `envFrom` | `[]` | Extra `envFrom` sources (Secret/ConfigMap refs) |
-| `livenessProbe` | `httpGet: /` on port `http`, 10s delay / 30s period | Container liveness probe |
-| `readinessProbe` | `httpGet: /` on port `http`, 5s delay / 10s period | Container readiness probe |
+| `livenessProbe` | `httpGet: /healthz` on port `http`, 10s delay / 30s period / 5s timeout | Container liveness probe |
+| `readinessProbe` | `httpGet: /healthz` on port `http`, 5s delay / 10s period / 5s timeout | Container readiness probe |
 | `podAnnotations` | `{}` | Extra pod annotations |
 | `podSecurityContext` | `{}` | Pod-level security context |
 | `securityContext` | `{}` | Container-level security context |

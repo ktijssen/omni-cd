@@ -178,7 +178,7 @@
       </template>
 
       <template v-else-if="activeTab === 'manifests'">
-        <div style="white-space:normal;word-break:normal;font-family:Roboto,sans-serif;">
+        <div style="white-space:normal;word-break:normal;font-family: var(--font-sans);">
           <div v-if="manifestsLoading" style="text-align:center;padding:40px;color:var(--text-faint);">
             <span class="spinner" style="width:16px;height:16px;"></span> Loading manifest status…
           </div>
@@ -235,7 +235,7 @@
                   style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:12px 24px;border-bottom:1px solid var(--surface-2);user-select:none;"
                 >
                   <span style="font-size:10px;color:var(--text-dim);flex-shrink:0;width:10px;">{{ expandedGroups.has(groupName as string) ? '▼' : '▶' }}</span>
-                  <span style="font-size:13px;font-weight:500;color:var(--text);font-family:'Roboto Mono','SF Mono','Fira Code',monospace;flex-shrink:0;">{{ groupName }}</span>
+                  <span style="font-size:13px;font-weight:500;color:var(--text);font-family: var(--font-mono);flex-shrink:0;">{{ groupName }}</span>
                   <span style="font-size:13px;color:var(--text-dim);flex-shrink:0;">·</span>
                   <span style="font-size:13px;font-weight:500;flex-shrink:0;" :style="{ color: manifestPhaseColorStr(group.phase) }">{{ manifestPhaseName(group.phase) }}</span>
                   <span style="font-size:13px;color:var(--text-dim);flex-shrink:0;">·</span>
@@ -261,11 +261,11 @@
                 </thead>
                 <tbody>
                   <tr v-for="(m, mKey) in group.manifests" :key="mKey">
-                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Roboto Mono','SF Mono','Fira Code',monospace;" :title="m.group ? m.kind + '.' + m.group : m.kind">
+                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family: var(--font-mono);" :title="m.group ? m.kind + '.' + m.group : m.kind">
                       {{ m.kind }}<span v-if="m.group" class="audit-kind">.{{ m.group }}</span>
                     </td>
-                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Roboto Mono','SF Mono','Fira Code',monospace;" :title="m.name">{{ m.name }}</td>
-                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Roboto Mono','SF Mono','Fira Code',monospace;" :title="m.namespace || undefined">{{ m.namespace || '—' }}</td>
+                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family: var(--font-mono);" :title="m.name">{{ m.name }}</td>
+                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family: var(--font-mono);" :title="m.namespace || undefined">{{ m.namespace || '—' }}</td>
                     <td style="text-align:right;white-space:nowrap;font-weight:500;" :style="{ color: manifestPhaseColorStr(m.phase) }">{{ manifestPhaseName(m.phase) }}</td>
                   </tr>
                 </tbody>
@@ -292,7 +292,7 @@
           <button class="modal-close" @click="showSyncError = false">&times;</button>
         </div>
         <div class="modal-body confirm-body">
-          <pre style="margin:0;white-space:pre-wrap;color:var(--red);font-size:12px;font-family:'SF Mono','Fira Code',monospace">{{ cluster.lastSyncError }}</pre>
+          <pre style="margin:0;white-space:pre-wrap;color:var(--red);font-size:12px;font-family: var(--font-mono)">{{ cluster.lastSyncError }}</pre>
         </div>
       </div>
     </div>
@@ -514,8 +514,8 @@ const syncStatusBadge = computed(() => {
   const commitUrl = repoUrl && repo?.sha ? repoUrl.replace(/\/+$/, '') + '/commit/' + repo.sha : ''
   const branchShaHtml = branchSha
     ? (commitUrl
-        ? `<a href="${escHtml(commitUrl)}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none" onclick="event.stopPropagation()">${escHtml(branchSha)}</a>`
-        : `<span style="color:var(--accent)">${escHtml(branchSha)}</span>`)
+        ? `<a href="${escHtml(commitUrl)}" target="_blank" rel="noopener" style="color: var(--accent-text);text-decoration:none" onclick="event.stopPropagation()">${escHtml(branchSha)}</a>`
+        : `<span style="color: var(--accent-text)">${escHtml(branchSha)}</span>`)
     : ''
   const hasSyncError = !!(c.error || c.lastSyncError)
   const badge = ((c.status === 'outofsync' || c.status === 'missing') && hasSyncError)
@@ -550,8 +550,8 @@ const lastSyncResultBadge = computed(() => {
   const shortSHA = c.lastSyncSHA ? c.lastSyncSHA.slice(0, 8) : ''
   const shaHtml = shortSHA
     ? ' to ' + (repoUrl
-        ? `<a href="${escHtml(repoUrl + '/commit/' + c.lastSyncSHA)}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none" onclick="event.stopPropagation()">${escHtml(shortSHA)}</a>`
-        : `<span style="color:var(--accent)">${escHtml(shortSHA)}</span>`)
+        ? `<a href="${escHtml(repoUrl + '/commit/' + c.lastSyncSHA)}" target="_blank" rel="noopener" style="color: var(--accent-text);text-decoration:none" onclick="event.stopPropagation()">${escHtml(shortSHA)}</a>`
+        : `<span style="color: var(--accent-text)">${escHtml(shortSHA)}</span>`)
     : ''
   if (c.lastSyncResult === 'ok') {
     return `<span style="color:var(--green)">${syncedIconSVG} Sync OK</span>${shaHtml}`

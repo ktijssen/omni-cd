@@ -395,7 +395,7 @@
         <div style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;">
           <template v-if="detailTab === 'error'">
             <div style="padding:16px;overflow-y:auto;">
-              <div style="background:var(--red-bg);border:1px solid var(--red-border);border-radius:6px;padding:16px;color:var(--red);font-family:monospace;font-size:13px;white-space:pre-wrap;word-break:break-all;">{{ detailModal.error || detailModal.lastSyncError }}</div>
+              <div style="background:var(--red-bg);border:1px solid var(--red-border);border-radius:6px;padding:16px;color:var(--red);font-family: var(--font-mono);font-size:13px;white-space:pre-wrap;word-break:break-all;">{{ detailModal.error || detailModal.lastSyncError }}</div>
             </div>
           </template>
           <template v-else-if="detailTab === 'live'">

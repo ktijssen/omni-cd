@@ -161,7 +161,7 @@
                         <div class="dag-node-body">
                           <div class="dag-node-kind">Machine</div>
                           <div class="dag-node-name" :title="machInfo.uuid">{{ machInfo.hostname || machInfo.uuid }}</div>
-                          <div v-if="machInfo.hostname" class="dag-node-meta" :style="{ fontFamily: 'SF Mono, Fira Code, monospace', fontSize: '11px' }">{{ machInfo.uuid }}</div>
+                          <div v-if="machInfo.hostname" class="dag-node-meta" :style="{ fontFamily: 'var(--font-mono)', fontSize: '11px' }">{{ machInfo.uuid }}</div>
                         </div>
                       </div>
                     </div>

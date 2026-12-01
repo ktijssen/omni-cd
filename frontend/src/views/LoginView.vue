@@ -103,7 +103,7 @@ async function submit() {
   color: var(--text-strong);
   letter-spacing: -0.4px;
 }
-.auth-logo-text span { color: var(--accent); }
+.auth-logo-text span { color: var(--accent-text); }
 .auth-card {
   width: 100%;
   max-width: 360px;
@@ -124,8 +124,8 @@ async function submit() {
   margin-bottom: 22px;
 }
 .auth-error {
-  background: rgba(248, 113, 113, 0.08);
-  border: 1px solid rgba(248, 113, 113, 0.25);
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 25%, transparent);
   border-radius: 8px;
   color: var(--red);
   font-size: 13px;
@@ -158,7 +158,7 @@ async function submit() {
   font-family: inherit;
 }
 .auth-field input:focus { border-color: var(--accent); }
-.auth-field input::placeholder { color: var(--border-strong); }
+.auth-field input::placeholder { color: var(--text-faint); }
 .auth-btn {
   display: block;
   width: 100%;
@@ -189,7 +189,7 @@ async function submit() {
   align-items: center;
   gap: 10px;
   margin: 14px 0;
-  color: var(--border-strong);
+  color: var(--text-faint);
   font-size: 11px;
 }
 .auth-divider::before,
@@ -202,6 +202,6 @@ async function submit() {
 .auth-footer {
   margin-top: 20px;
   font-size: 11px;
-  color: var(--border-strong);
+  color: var(--text-faint);
 }
 </style>
