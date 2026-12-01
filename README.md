@@ -65,10 +65,11 @@ This gets the container running, but Omni CD has nothing to sync yet — add at 
 
 ## Compatibility
 
-|                | Omni 1.8 | Omni 1.9 | Omni 1.10 | Omni 1.11 |
-| -------------- | -------- | -------- | --------- | --------- |
-| Omni CD v0.5.x | ✓        | ✓        | ✓         |           |
-| Omni CD v0.6.x |          | ✓        | ✓         | ✓         |
+|                | Omni 1.8 | Omni 1.9 | Omni 1.10 | Omni 1.11 | Omni 1.12 | Omni 1.13 | Omni 1.14+ |
+| -------------- | -------- | -------- | --------- | --------- | --------- | --------- | ---------- |
+| Omni CD v0.5.x | ✓        | ✓        | ✓         |           |           |           |            |
+| Omni CD v0.6.x |          | ✓        | ✓         | ✓         | ✓         | ✓         |            |
+| Omni CD v0.7.x |          |          |           |           | ✓         | ✓         | ✓          |
 
 ---
 
