@@ -10,7 +10,7 @@ require (
 	github.com/siderolabs/omni/client v1.14.1
 	github.com/siderolabs/talos/pkg/machinery v1.15.0-beta.1
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/grpc v1.85.0
 	modernc.org/sqlite v1.63.0
